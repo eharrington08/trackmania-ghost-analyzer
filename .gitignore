@@ -1,0 +1,14 @@
+# build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+
+# local data from the old prototype / testing (contains players' ghosts)
+.cache/
+ghosts/
+reports/
+__pycache__/
+*.Replay.Gbx
+*.Ghost.Gbx

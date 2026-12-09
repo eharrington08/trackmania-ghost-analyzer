@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost comparison</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230;
+  --loss: #dc3c3d; --gain: #0aac23; --loss-text: #b3261e; --gain-text: #006c10;
+  --zone-loss: rgba(220,60,61,0.10); --zone-gain: rgba(10,172,35,0.10); --zone-sel: rgba(37,125,224,0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624;
+    --loss-text: #f08080; --gain-text: #53c556;
+    --zone-loss: rgba(220,60,61,0.18); --zone-gain: rgba(10,172,35,0.16); --zone-sel: rgba(51,140,237,0.20);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+.wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+.sub { color: var(--text-secondary); }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.tile .v { font-size: 24px; font-weight: 650; margin-top: 2px; }
+.tile .n { color: var(--text-secondary); font-size: 12px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); font-size: 13px; align-items: center; }
+.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 16px; }
+@media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+svg { display: block; width: 100%; overflow: visible; }
+#map { overflow: hidden; border-radius: 6px; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.zones { display: grid; gap: 8px; max-height: 520px; overflow: auto; }
+.zone { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; cursor: pointer; background: transparent;
+  text-align: left; color: inherit; font: inherit; width: 100%; }
+.zone:hover, .zone.sel { background: var(--zone-sel); }
+.zone .h { display: flex; justify-content: space-between; font-weight: 600; }
+.zone ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-secondary); }
+.badge { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+.badge.loss { color: var(--loss-text); } .badge.gain { color: var(--gain-text); }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+button.btn { font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.btn:disabled { opacity: .45; cursor: default; }
+.readout { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; min-height: 20px; }
+.readout b { color: var(--text-primary); font-weight: 600; }
+.chart { position: relative; }
+.chart h3 { font-size: 13px; font-weight: 600; margin: 10px 0 2px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--text-secondary); font-weight: 500; }
+tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
+.pos { color: var(--loss-text); } .neg { color: var(--gain-text); }
+.note { font-size: 12px; color: var(--text-secondary); }
+.hint { font-size: 12px; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <header>
+    <h1 id="title"></h1>
+    <div class="sub" id="subtitle"></div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="top">
+    <div class="card">
+      <div class="bar"><h2>Racing line (top-down)</h2>
+        <div class="legend" id="legend-map"></div></div>
+      <svg id="map" viewBox="0 0 800 560" role="img" aria-label="Top-down view of both racing lines"></svg>
+      <div class="hint">Hover the charts below to move the markers. Drag across a chart to zoom into a stretch; numbered boxes are loss (L) and gain (G) zones.</div>
+    </div>
+    <div class="card">
+      <h2>Where you lost time</h2>
+      <div class="zones" id="zones"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="bar">
+      <div class="legend" id="legend-charts"></div>
+      <div><button class="btn" id="reset" disabled>Reset zoom</button></div>
+    </div>
+    <div class="readout" id="readout">Hover a chart to read values at a point on the track.</div>
+    <div class="chart"><h3>Time gap to reference (ms; up = you are behind)</h3><svg id="c-delta"></svg></div>
+    <div class="chart"><h3>Speed (km/h)</h3><svg id="c-speed"></svg></div>
+    <div class="chart"><h3>Your line vs the reference (m; up = right of it)</h3><svg id="c-lat"></svg></div>
+    <div class="chart"><h3>Steering (-1 left … +1 right)</h3><svg id="c-steer"></svg></div>
+    <div class="chart"><h3>Brake and airborne</h3><svg id="c-strips"></svg></div>
+    <div class="note">x-axis: distance along the reference ghost's path (m). Your samples are matched to the closest point on that path.</div>
+  </section>
+
+  <section class="card">
+    <h2>Sectors (split at checkpoints)</h2>
+    <table id="sectors"></table>
+    <div class="note" id="check"></div>
+  </section>
+</div></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const css = v => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function fmtT(ms) {
+  if (ms == null) return "–";
+  const neg = ms < 0; ms = Math.round(Math.abs(ms));
+  const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60, x = ms % 1000;
+  const body = m ? `${m}:${String(s).padStart(2,"0")}.${String(x).padStart(3,"0")}` : `${s}.${String(x).padStart(3,"0")}`;
+  return (neg ? "-" : "") + body;
+}
+const fmtD = ms => (ms > 0 ? "+" : ms < 0 ? "−" : "±") + fmtT(Math.abs(ms));
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+const M = DATA.series.me, R = DATA.series.ref;
+const L = DATA.length;
+let range = [0, L];
+let selected = null;
+
+// monotone envelope of my samples along reference distance (for lookups by distance)
+const mono = []; { let mx = -1; M.s.forEach((s, i) => { if (s > mx) { mx = s; mono.push(i); } }); }
+// keep the final sample so time spent past the reference's finish point shows as a jump at the end
+if (mono[mono.length - 1] !== M.t.length - 1) mono.push(M.t.length - 1);
+function bsearch(arr, q, get = v => v) {
+  let lo = 0, hi = arr.length - 1;
+  if (q <= get(arr[0])) return 0;
+  if (q >= get(arr[hi])) return hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (get(arr[m]) <= q) lo = m; else hi = m; }
+  return lo;
+}
+function lerpAt(xs, ys, q) {
+  const j = bsearch(xs, q); if (j >= xs.length - 1) return ys[xs.length - 1];
+  const u = (q - xs[j]) / ((xs[j + 1] - xs[j]) || 1); return ys[j] + Math.max(0, Math.min(1, u)) * (ys[j + 1] - ys[j]);
+}
+const refAt = (key, q) => lerpAt(R.s, R[key], q);
+function meIndexAt(q) { return mono[bsearch(mono, q, i => M.s[i])]; }
+function meAt(key, q) {
+  const k = bsearch(mono, q, i => M.s[i]); const i = mono[k], j = mono[Math.min(k + 1, mono.length - 1)];
+  const u = (q - M.s[i]) / ((M.s[j] - M.s[i]) || 1); return M[key][i] + Math.max(0, Math.min(1, u)) * (M[key][j] - M[key][i]);
+}
+
+// ---------------------------------------------------------------- header + tiles
+const gap = DATA.me.time - DATA.ref.time;
+$("title").textContent = DATA.map.name || "Ghost comparison";
+document.title = `${DATA.map.name} – ghost comparison`;
+$("subtitle").textContent = `${DATA.me.label} vs ${DATA.ref.label} · ${Math.round(L)} m of track · ${DATA.sectors.length} sector${DATA.sectors.length === 1 ? "" : "s"}`;
+const worstSector = [...DATA.sectors].sort((a, b) => b.loss - a.loss)[0];
+const tiles = [
+  ["Your time", fmtT(DATA.me.time), DATA.me.label],
+  ["Reference", fmtT(DATA.ref.time), DATA.ref.label],
+  ["Gap", fmtD(gap), gap > 0 ? "behind the reference" : "ahead of the reference"],
+  worstSector ? ["Most time lost", `Sector ${worstSector.n}`, `${fmtD(worstSector.loss)} of ${fmtD(gap)}`] : null,
+  DATA.losses[0] ? ["Biggest single loss", fmtD(Math.round(DATA.losses[0].ms)), `${Math.round(DATA.losses[0].s0)}–${Math.round(DATA.losses[0].s1)} m`] : null,
+].filter(Boolean);
+$("tiles").innerHTML = tiles.map(([k, v, n]) => `<div class="card tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="n">${esc(n)}</div></div>`).join("");
+const legendHtml = `<span><span class="sw" style="background:var(--series-1)"></span>${esc(DATA.me.label)}</span>
+  <span><span class="sw" style="background:var(--series-2)"></span>${esc(DATA.ref.label)}</span>`;
+$("legend-map").innerHTML = legendHtml;
+$("legend-charts").innerHTML = legendHtml;
+
+// ---------------------------------------------------------------- zones list
+const zones = [
+  ...DATA.losses.map((z, i) => ({ ...z, kind: "loss", id: `L${i + 1}` })),
+  ...DATA.gains.map((z, i) => ({ ...z, kind: "gain", id: `G${i + 1}` })),
+];
+function renderZones() {
+  const box = $("zones");
+  if (!zones.length) { box.innerHTML = `<div class="sub">No clear loss zones — the gap is spread evenly.</div>`; return; }
+  box.innerHTML = zones.map((z, i) => `
+    <button class="zone${selected === i ? " sel" : ""}" data-i="${i}">
+      <div class="h"><span>${z.id} · ${Math.round(z.s0)}–${Math.round(z.s1)} m${z.sector ? ` · sector ${z.sector}` : ""}</span>
+      <span class="badge ${z.kind}">${z.kind === "loss" ? "lost" : "gained"} ${fmtT(Math.round(z.ms))}</span></div>
+      <ul>${(z.tips || []).map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    </button>`).join("");
+  box.querySelectorAll(".zone").forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, z = zones[i];
+    selected = selected === i ? null : i;
+    if (selected === null) setRange([0, L]);
+    else { const pad = Math.max(25, (z.s1 - z.s0) * 0.4); setRange([Math.max(0, z.s0 - pad), Math.min(L, z.s1 + pad)]); }
+  });
+}
+
+// ---------------------------------------------------------------- top-down map
+const map = $("map");
+let mapState = null;
+function renderMap() {
+  map.innerHTML = "";
+  const W = 800, H = 560, P = 24;
+  // fit to points inside the current range (both ghosts), else whole track
+  const inR = (s) => s >= range[0] && s <= range[1];
+  let xs = [], zs = [];
+  R.s.forEach((s, i) => { if (inR(s)) { xs.push(R.x[i]); zs.push(R.z[i]); } });
+  M.s.forEach((s, i) => { if (inR(s)) { xs.push(M.x[i]); zs.push(M.z[i]); } });
+  if (xs.length < 2) { xs = R.x.slice(); zs = R.z.slice(); }
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const sc = Math.min((W - 2 * P) / ((maxX - minX) || 1), (H - 2 * P) / ((maxZ - minZ) || 1));
+  const ox = (W - (maxX - minX) * sc) / 2, oz = (H - (maxZ - minZ) * sc) / 2;
+  const px = x => ox + (x - minX) * sc;
+  const pz = z => DATA.zDown ? oz + (z - minZ) * sc : H - (oz + (z - minZ) * sc); // orientation chosen from steering data so the map is not mirrored
+  const path = (S, idx) => idx.map((i, k) => `${k ? "L" : "M"}${px(S.x[i]).toFixed(1)},${pz(S.z[i]).toFixed(1)}`).join("");
+  const all = S => S.t.map((_, i) => i);
+  const zoomed = range[0] > 0 || range[1] < L;
+
+  // context (whole track, faint) when zoomed
+  if (zoomed) {
+    el("path", { d: path(R, all(R)), fill: "none", stroke: css("--axis"), "stroke-width": 1.5, "stroke-linejoin": "round", opacity: 0.6 }, map);
+  }
+  // zones: draw the reference segment of each zone, thick and translucent
+  zones.forEach((z, zi) => {
+    const idx = all(R).filter(i => R.s[i] >= z.s0 && R.s[i] <= z.s1);
+    if (idx.length < 2) return;
+    el("path", { d: path(R, idx), fill: "none", stroke: z.kind === "loss" ? css("--loss") : css("--gain"),
+      "stroke-width": 14, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: selected === zi ? 0.38 : 0.18 }, map);
+    const mid = idx[idx.length >> 1];
+    const t = el("text", { x: px(R.x[mid]) + 10, y: pz(R.z[mid]) - 10, "font-weight": 600 }, map);
+    t.style.fill = css("--text-primary"); t.textContent = z.id;
+  });
+  const sel = S => all(S).filter(i => inR(S.s[i]));
+  for (const [S, color] of [[R, "--series-2"], [M, "--series-1"]]) {
+    // surface ring under each line so overlaps stay legible
+    el("path", { d: path(S, sel(S)), fill: "none", stroke: css("--surface-1"), "stroke-width": 4.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, map);
+    el("path", { d: path(S, sel(S)), fill: "none", stroke: css(color), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, map);
+  }
+  // checkpoints (reference positions) + start
+  DATA.sectors.forEach(sct => {
+    const x = refAt("x", sct.s1), z = refAt("z", sct.s1);
+    if (!inR(sct.s1) && zoomed) return;
+    el("rect", { x: px(x) - 4, y: pz(z) - 4, width: 8, height: 8, rx: 2, fill: css("--surface-1"), stroke: css("--text-secondary"), "stroke-width": 1.5 }, map);
+    const t = el("text", { x: px(x) + 8, y: pz(z) + 4 }, map);
+    t.textContent = sct.n === DATA.sectors.length ? "Finish" : `CP${sct.n}`;
+  });
+  if (!zoomed || range[0] <= 1) {
+    el("circle", { cx: px(R.x[0]), cy: pz(R.z[0]), r: 5, fill: css("--text-primary") }, map);
+    const t = el("text", { x: px(R.x[0]) + 8, y: pz(R.z[0]) + 4 }, map); t.textContent = "Start";
+  }
+  // scale bar
+  const nice = [5, 10, 20, 50, 100, 200, 500].find(v => v * sc > 60) || 1000;
+  el("line", { x1: P, x2: P + nice * sc, y1: H - 8, y2: H - 8, stroke: css("--text-secondary"), "stroke-width": 1.5 }, map);
+  el("text", { x: P, y: H - 14 }, map).textContent = `${nice} m`;
+  // hover markers
+  const hm = el("circle", { r: 6, fill: css("--series-1"), stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, map);
+  const hr = el("circle", { r: 6, fill: css("--series-2"), stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, map);
+  mapState = { px, pz, hm, hr };
+}
+function mapHover(q) {
+  if (!mapState) return;
+  const { px, pz, hm, hr } = mapState;
+  if (q == null) { hm.setAttribute("visibility", "hidden"); hr.setAttribute("visibility", "hidden"); return; }
+  const i = meIndexAt(q);
+  hm.setAttribute("cx", px(M.x[i])); hm.setAttribute("cy", pz(M.z[i])); hm.setAttribute("visibility", "visible");
+  hr.setAttribute("cx", px(refAt("x", q))); hr.setAttribute("cy", pz(refAt("z", q))); hr.setAttribute("visibility", "visible");
+}
+
+// ---------------------------------------------------------------- distance charts
+const charts = [];
+function niceTicks(lo, hi, n = 5) {
+  const span = hi - lo || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+function lineChart(svg, { height = 150, series, yFmt = v => v, zero = false, yPad = 0.06, fixed }) {
+  const W = 1000, H = height, ml = 48, mr = 12, mt = 8, mb = 22;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const c = { svg, W, H, ml, mr, mt, mb, series, yFmt, zero, yPad, fixed };
+  c.render = () => {
+    svg.innerHTML = "";
+    const [a, b] = range;
+    const x = s => ml + (s - a) / (b - a) * (W - ml - mr);
+    let lo = Infinity, hi = -Infinity;
+    for (const S of series) S.xs.forEach((s, i) => { if (s >= a && s <= b) { lo = Math.min(lo, S.ys[i]); hi = Math.max(hi, S.ys[i]); } });
+    if (fixed) [lo, hi] = fixed;
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    const full = a <= 0 && b >= L;
+    if (zero === true || (zero === "full" && full)) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    const pad = (hi - lo || 1) * yPad; lo -= pad; hi += pad;
+    const y = v => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+    c.x = x; c.y = y;
+    // zones
+    zones.forEach((z, zi) => {
+      const x0 = Math.max(ml, x(z.s0)), x1 = Math.min(W - mr, x(z.s1));
+      if (x1 <= x0) return;
+      el("rect", { x: x0, y: mt, width: x1 - x0, height: H - mt - mb, fill: z.kind === "loss" ? css("--zone-loss") : css("--zone-gain"),
+        opacity: selected === null || selected === zi ? 1 : 0.5 }, svg);
+      if (x1 - x0 > 16) { const t = el("text", { x: (x0 + x1) / 2, y: mt + 11, "text-anchor": "middle" }, svg); t.textContent = z.id; }
+    });
+    // grid + y ticks
+    for (const v of niceTicks(lo, hi, 4)) {
+      el("line", { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: v === 0 ? css("--axis") : css("--grid"), "stroke-width": 1 }, svg);
+      const t = el("text", { x: ml - 6, y: y(v) + 4, "text-anchor": "end" }, svg); t.textContent = yFmt(v);
+    }
+    // x ticks (distance) + checkpoint lines
+    for (const v of niceTicks(a, b, 8)) { const t = el("text", { x: x(v), y: H - 6, "text-anchor": "middle" }, svg); t.textContent = `${v} m`; }
+    DATA.sectors.forEach(sct => { if (sct.s1 > a && sct.s1 < b) el("line", { x1: x(sct.s1), x2: x(sct.s1), y1: mt, y2: H - mb, stroke: css("--axis"), "stroke-dasharray": "3 3" }, svg); });
+    el("line", { x1: ml, x2: W - mr, y1: H - mb, y2: H - mb, stroke: css("--axis") }, svg);
+    // series
+    const clip = `clip-${svg.id}`;
+    const defs = el("defs", {}, svg); const cp = el("clipPath", { id: clip }, defs);
+    el("rect", { x: ml, y: 0, width: W - ml - mr, height: H }, cp);
+    for (const S of series) {
+      let d = "", pen = false;
+      S.xs.forEach((s, i) => {
+        if (s < a - 20 || s > b + 20) { pen = false; return; }
+        d += `${pen ? "L" : "M"}${x(s).toFixed(1)},${y(S.ys[i]).toFixed(1)}`; pen = true;
+      });
+      el("path", { d, fill: "none", stroke: css(S.color), "stroke-width": 2, "stroke-linejoin": "round", "clip-path": `url(#${clip})` }, svg);
+    }
+    // hover layer
+    c.cross = el("line", { y1: mt, y2: H - mb, stroke: css("--text-secondary"), "stroke-width": 1, visibility: "hidden" }, svg);
+    c.dots = series.map(S => el("circle", { r: 4, fill: css(S.color), stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, svg));
+    c.brush = el("rect", { y: mt, height: H - mt - mb, fill: css("--zone-sel"), visibility: "hidden" }, svg);
+    c.hit = el("rect", { x: ml, y: 0, width: W - ml - mr, height: H, fill: "transparent", style: "cursor: crosshair" }, svg);
+    attachPointer(c);
+  };
+  c.hover = q => {
+    if (q == null) { c.cross.setAttribute("visibility", "hidden"); c.dots.forEach(d => d.setAttribute("visibility", "hidden")); return; }
+    const X = c.x(q); c.cross.setAttribute("x1", X); c.cross.setAttribute("x2", X); c.cross.setAttribute("visibility", "visible");
+    series.forEach((S, k) => { const v = S.at(q); if (v == null) return;
+      c.dots[k].setAttribute("cx", X); c.dots[k].setAttribute("cy", c.y(v)); c.dots[k].setAttribute("visibility", "visible"); });
+  };
+  charts.push(c);
+  return c;
+}
+function stripChart(svg) {
+  const W = 1000, H = 92, ml = 48, mr = 12, mt = 4, mb = 22, rowH = 13;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const rows = [
+    ["Brake · you", M, "brake", "--series-1"], ["Brake · ref", R, "brake", "--series-2"],
+    ["Air · you", M, "ground", "--series-1"], ["Air · ref", R, "ground", "--series-2"],
+  ];
+  const c = { svg, W, H, ml, mr, mt, mb, series: [] };
+  c.render = () => {
+    svg.innerHTML = "";
+    const [a, b] = range; const x = s => ml + (s - a) / (b - a) * (W - ml - mr); c.x = x;
+    rows.forEach(([name, S, key, color], r) => {
+      const y0 = mt + r * (rowH + 2);
+      el("rect", { x: ml, y: y0, width: W - ml - mr, height: rowH, fill: css("--grid"), opacity: 0.5, rx: 2 }, svg);
+      const t = el("text", { x: ml - 6, y: y0 + 10, "text-anchor": "end" }, svg); t.textContent = name;
+      const on = i => key === "ground" ? S.ground[i] === 0 : S.brake[i] > 0.5;
+      let start = null;
+      for (let i = 0; i <= S.s.length; i++) {
+        const active = i < S.s.length && on(i);
+        if (active && start === null) start = i;
+        if (!active && start !== null) {
+          const s0 = S.s[start], s1 = S.s[Math.max(start, i - 1)];
+          if (s1 >= a && s0 <= b) { const x0 = Math.max(ml, x(s0)), x1 = Math.min(W - mr, x(s1));
+            el("rect", { x: x0, y: y0 + 2, width: Math.max(2, x1 - x0), height: rowH - 4, rx: 2, fill: css(color) }, svg); }
+          start = null;
+        }
+      }
+    });
+    for (const v of niceTicks(a, b, 8)) { const t = el("text", { x: x(v), y: H - 6, "text-anchor": "middle" }, svg); t.textContent = `${v} m`; }
+    c.cross = el("line", { y1: mt, y2: H - mb, stroke: css("--text-secondary"), visibility: "hidden" }, svg);
+    c.dots = [];
+    c.brush = el("rect", { y: mt, height: H - mt - mb, fill: css("--zone-sel"), visibility: "hidden" }, svg);
+    c.hit = el("rect", { x: ml, y: 0, width: W - ml - mr, height: H, fill: "transparent", style: "cursor: crosshair" }, svg);
+    attachPointer(c);
+  };
+  c.hover = q => { if (q == null) { c.cross.setAttribute("visibility", "hidden"); return; }
+    const X = c.x(q); c.cross.setAttribute("x1", X); c.cross.setAttribute("x2", X); c.cross.setAttribute("visibility", "visible"); };
+  charts.push(c);
+  return c;
+}
+
+// pointer: hover sync + drag-to-zoom
+function attachPointer(c) {
+  const toS = ev => {
+    const r = c.svg.getBoundingClientRect(); const X = (ev.clientX - r.left) / r.width * c.W;
+    const s = range[0] + (X - c.ml) / (c.W - c.ml - c.mr) * (range[1] - range[0]);
+    return Math.max(range[0], Math.min(range[1], s));
+  };
+  let drag = null;
+  c.hit.addEventListener("pointerdown", ev => { drag = toS(ev); c.hit.setPointerCapture(ev.pointerId); });
+  c.hit.addEventListener("pointermove", ev => {
+    const q = toS(ev); hoverAll(q);
+    if (drag != null) { const x0 = c.x(Math.min(drag, q)), x1 = c.x(Math.max(drag, q));
+      c.brush.setAttribute("x", x0); c.brush.setAttribute("width", x1 - x0); c.brush.setAttribute("visibility", "visible"); }
+  });
+  c.hit.addEventListener("pointerup", ev => {
+    const q = toS(ev); c.brush.setAttribute("visibility", "hidden");
+    if (drag != null && Math.abs(q - drag) > (range[1] - range[0]) * 0.02) { selected = null; setRange([Math.min(drag, q), Math.max(drag, q)]); }
+    drag = null;
+  });
+  c.hit.addEventListener("pointerleave", () => { if (drag == null) hoverAll(null); });
+}
+function hoverAll(q) {
+  charts.forEach(c => c.hover(q)); mapHover(q);
+  if (q == null) { $("readout").textContent = "Hover a chart to read values at a point on the track."; return; }
+  const d = meAt("delta", q), sm = meAt("speed", q), sr = refAt("speed", q), lat = meAt("lat", q);
+  const tm = meAt("t", q), tr = refAt("t", q);
+  $("readout").innerHTML = `<b>${Math.round(q)} m</b> · gap <b class="${d > 0 ? "pos" : "neg"}">${fmtD(Math.round(d))}</b>
+    · speed <b>${sm.toFixed(0)}</b> vs <b>${sr.toFixed(0)}</b> km/h · offset <b>${Math.abs(lat).toFixed(1)} m ${lat >= 0 ? "right" : "left"}</b>
+    · clock ${fmtT(tm)} vs ${fmtT(tr)}`;
+}
+function setRange(r) {
+  range = r; $("reset").disabled = r[0] <= 0 && r[1] >= L;
+  renderAll();
+}
+$("reset").onclick = () => { selected = null; setRange([0, L]); };
+
+const meS = mono.map(i => M.s[i]);
+const pick = key => mono.map(i => M[key][i]);
+lineChart($("c-delta"), { height: 170, zero: "full", yFmt: v => (v > 0 ? "+" : "") + Math.round(v),
+  series: [{ xs: meS, ys: pick("delta"), color: "--series-1", at: q => meAt("delta", q) }] });
+lineChart($("c-speed"), { height: 170, yFmt: v => Math.round(v),
+  series: [{ xs: R.s, ys: R.speed, color: "--series-2", at: q => refAt("speed", q) },
+           { xs: meS, ys: pick("speed"), color: "--series-1", at: q => meAt("speed", q) }] });
+lineChart($("c-lat"), { height: 120, zero: true, yFmt: v => Math.round(v),
+  series: [{ xs: meS, ys: pick("lat"), color: "--series-1", at: q => meAt("lat", q) }] });
+lineChart($("c-steer"), { height: 110, fixed: [-1, 1], zero: true, yFmt: v => v.toFixed(1),
+  series: [{ xs: R.s, ys: R.steer, color: "--series-2", at: q => refAt("steer", q) },
+           { xs: meS, ys: pick("steer"), color: "--series-1", at: q => meAt("steer", q) }] });
+stripChart($("c-strips"));
+
+// ---------------------------------------------------------------- sectors table
+function renderSectors() {
+  const rows = DATA.sectors.map(s => `<tr data-s0="${s.s0}" data-s1="${s.s1}">
+    <td>Sector ${s.n}${s.n === DATA.sectors.length ? " (finish)" : ""}</td>
+    <td>${fmtT(s.me)}</td><td>${fmtT(s.ref)}</td>
+    <td class="${s.loss > 0 ? "pos" : s.loss < 0 ? "neg" : ""}">${fmtD(s.loss)}</td>
+    <td>${fmtD(s.cumMe - s.cumRef)}</td>
+    <td>${s.avgMe?.toFixed(0) ?? "–"} / ${s.avgRef?.toFixed(0) ?? "–"}</td>
+    <td>${s.brakeMe.toFixed(2)} / ${s.brakeRef.toFixed(2)}</td>
+    <td>${s.airMe.toFixed(2)} / ${s.airRef.toFixed(2)}</td></tr>`).join("");
+  $("sectors").innerHTML = `<thead><tr><th>Sector</th><th>You</th><th>Reference</th><th>Sector gap</th><th>Total gap</th>
+    <th>Avg speed you / ref</th><th>Brake s you / ref</th><th>Air s you / ref</th></tr></thead><tbody>${rows}</tbody>`;
+  $("sectors").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { selected = null; setRange([+tr.dataset.s0, +tr.dataset.s1]); });
+  const ck = DATA.check;
+  $("check").textContent = `Alignment self-check: at each checkpoint the distance-matched gap should equal the official split gap. `
+    + `Worst mismatch ${Math.round(ck.worstMs)} ms — ${ck.ok ? "the analysis is consistent." : "large; the runs may take different routes or include respawns, so treat zone numbers loosely."}`
+    + (DATA.me.respawns ? ` You respawned ${DATA.me.respawns}×.` : "");
+}
+
+function renderAll() { renderMap(); charts.forEach(c => c.render()); renderZones(); }
+renderSectors();
+renderAll();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+</script>
+</body>
+</html>

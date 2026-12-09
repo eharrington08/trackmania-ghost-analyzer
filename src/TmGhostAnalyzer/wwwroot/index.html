@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trackmania Ghost Analyzer</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="drop-overlay" hidden><div>Drop replay or ghost files to add them</div></div>
+<div id="toast" role="status" hidden></div>
+
+<!-- picker: map -> your run -> reference -->
+<main id="picker">
+  <header class="topbar">
+    <div class="brand">Trackmania Ghost Analyzer</div>
+    <div class="tb-actions">
+      <button class="btn" id="open-files">Open replay / ghost files…</button>
+      <button class="btn ghost" id="settings-btn" title="Trackmania folder">⚙ Folder</button>
+    </div>
+  </header>
+  <div id="settings" class="settings card" hidden>
+    <div>Replays are read from <b id="tm-dir">…</b></div>
+    <div class="row"><button class="btn" id="pick-folder">Choose Trackmania folder…</button>
+      <button class="btn" id="rescan">Rescan</button></div>
+  </div>
+
+  <div class="cols">
+    <section class="col card">
+      <h2><span class="step">1</span> Map</h2>
+      <input id="map-search" type="search" placeholder="Search maps" autocomplete="off">
+      <div class="list" id="maps"></div>
+    </section>
+
+    <section class="col card">
+      <h2><span class="step">2</span> Your run</h2>
+      <div class="list" id="runs"></div>
+    </section>
+
+    <section class="col card wide">
+      <h2><span class="step">3</span> Compare against</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab" data-tab="world" role="tab">World leaderboard</button>
+        <button class="tab" data-tab="files" role="tab">Your runs &amp; files</button>
+      </div>
+      <div id="ref-world">
+        <div class="lb-bar">
+          <button class="btn" id="lb-prev">‹ Prev</button>
+          <span id="lb-range" class="sub"></span>
+          <button class="btn" id="lb-next">Next ›</button>
+          <label class="sub jump">Rank <input id="lb-rank" type="number" min="1" step="1"></label>
+        </div>
+        <div class="list" id="lb"></div>
+        <div class="note">Leaderboard and ghosts from <a href="https://trackmania.io" target="_blank">trackmania.io</a>.</div>
+      </div>
+      <div id="ref-files" hidden>
+        <div class="list" id="ref-runs"></div>
+        <button class="btn" id="open-files-2">Open a ghost or replay file…</button>
+      </div>
+    </section>
+  </div>
+  <footer class="hint">Pick a map and your run, then click a reference to compare. You can also drag replay or ghost files (.Replay.Gbx / .Ghost.Gbx) onto this window.</footer>
+</main>
+
+<!-- report -->
+<section id="report-view" hidden>
+  <header class="topbar">
+    <button class="btn" id="back">‹ Back</button>
+    <div class="brand" id="report-title"></div>
+    <div class="tb-actions">
+      <label class="check" title="Flip left/right if the map looks mirrored"><input type="checkbox" id="mirror"> Mirror</label>
+      <button class="btn" id="save">Save report…</button>
+    </div>
+  </header>
+  <iframe id="report" title="Comparison report"></iframe>
+</section>
+
+<script src="analysis.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
