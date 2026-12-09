@@ -100,6 +100,25 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
 .rp-scrub { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
 .rp-scrub input { flex: 1; }
 .rp-scrub span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-secondary); min-width: 120px; text-align: right; }
+/* video mode: the recorded run fills the view; the track map becomes an inset; HUD turns into an overlay */
+.rp-vbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+.rp-vbar .rp-vctl { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rp-vbar .rp-vctl[hidden] { display: none; }
+.rp-vbar .rp-vmsg { flex-basis: 100%; }
+.rp-vbar label.btn { display: inline-block; font-size: 13px; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.rp-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: contain; }
+.rp-view.has-video canvas { position: absolute; right: 8px; top: 64px; width: 32%; height: 40%; border-radius: 8px;
+  background: rgba(0,0,0,0.5); pointer-events: none; }
+.rp-view.has-video .rp-hud, .rp-view.has-video .rp-inputs, .rp-view.has-video .rp-clock, .rp-view.has-video .rp-speed small { color: #fff; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+.rp-view.has-video .rp-bar { background: rgba(255,255,255,0.25); }
+.rp-view.has-video .rp-inputs { background: rgba(0,0,0,0.45); border-radius: 6px; padding: 4px 6px; left: 8px; right: 8px; }
+.rp-vgap, .rp-vzone { display: none; }
+.rp-view.has-video .rp-vgap { display: block; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700;
+  padding: 1px 10px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #fff; font-variant-numeric: tabular-nums; pointer-events: none; }
+.rp-view.has-video .rp-vgap.loss { color: #ff7b7b; } .rp-view.has-video .rp-vgap.gain { color: #5fe07a; }
+.rp-view.has-video .rp-vzone:not([hidden]) { display: block; position: absolute; left: 8px; right: 8px; bottom: 58px; font-size: 12px; color: #fff;
+  background: rgba(150,20,20,0.6); border-radius: 6px; padding: 3px 8px; pointer-events: none; }
+.rp-view.adjust canvas, .rp-view.adjust .rp-hud, .rp-view.adjust .rp-inputs, .rp-view.adjust .rp-vgap, .rp-view.adjust .rp-vzone, .rp-view.adjust .rp-tag { display: none !important; }
 </style>
 </head>
 <body>
@@ -125,13 +144,13 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
       </div>
     </div>
     <div class="rp-views">
-      <div class="rp-view" id="rp-a"></div>
-      <div class="rp-view" id="rp-b"></div>
+      <div><div class="rp-view" id="rp-a"></div><div class="rp-vbar" id="rp-a-v"></div></div>
+      <div><div class="rp-view" id="rp-b"></div><div class="rp-vbar" id="rp-b-v"></div></div>
     </div>
     <div class="rp-mid"><span class="rp-gap" id="rp-gap">±0.000</span><span class="sub" id="rp-dist"></span><span class="sub" id="rp-sector"></span></div>
     <div class="rp-zone" id="rp-zone"></div>
     <div class="rp-scrub"><input type="range" id="rp-pos" min="0" max="1000" value="0" step="1" aria-label="Replay position"><span id="rp-clock"></span></div>
-    <div class="note">Rebuilt from the replay data (positions, speed and inputs), not game video. Red/green sections on the line are where time was lost/gained. Space = play/pause, ←/→ = step half a second. Clicking a zone in the list below jumps the replay there.</div>
+    <div class="note">Rebuilt from the replay data (positions, speed and inputs), not game video. Red/green sections on the line are where time was lost/gained. Space = play/pause, ←/→ = step half a second. Clicking a zone in the list below jumps the replay there.<br><b>Real game view:</b> record each run in Trackmania (replay editor → Render, or OBS while watching the replay), then use <i>Load video of this run</i> under each view. Set the race start once and the videos play in sync with the overlay on top. Videos stay on your PC and aren't saved into the report.</div>
   </section>
 
 
@@ -551,13 +570,15 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll)
     // loss/gain zones as index ranges on this car's own path (by distance along the track)
     v.zones = zones.map(z => ({ kind: z.kind, idx: v.S.s.map((s, i) => (s >= z.s0 && s <= z.s1 ? i : -1)).filter(i => i >= 0) }));
   }
+  views[0].vbar = $("rp-a-v"); views[1].vbar = $("rp-b-v");
+  views.forEach(setupVideo);
   const cpts = DATA.sectors.map(sc => ({ x: refAt("x", sc.s1), z: refAt("z", sc.s1), fin: sc.n === DATA.sectors.length }));
 
   // where each car is at the current moment
-  function state() {
-    const ta = Math.min(t, TA[TA.length - 1]);
+  function state(tt = t) {
+    const ta = Math.min(tt, TA[TA.length - 1]);
     const sA = at(M, TA, "s", ta);
-    let tb = Math.min(t, TB[TB.length - 1]);
+    let tb = Math.min(tt, TB[TB.length - 1]);
     if (sync.value === "spot") tb = lerpAt(R.s, TB, Math.min(sA, R.s[R.s.length - 1]));
     return { ta, tb, sA, sB: at(R, TB, "s", tb) };
   }
@@ -634,11 +655,108 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll)
     $("rp-zone").innerHTML = z ? `<b class="${z.kind}">${z.id}: ${z.kind === "loss" ? "lost" : "gained"} ${fmtT(Math.round(z.ms))}</b> · ${esc((z.tips || [])[0] || "")}` : "";
     $("rp-pos").value = Math.round(((t - tStart) / ((tEnd - tStart) || 1)) * 1000);
     $("rp-clock").textContent = `${fmtT(Math.max(0, t))} / ${fmtT(tEnd)}`;
+    // overlay on the videos: each side's own gap, plus the current zone
+    for (const [v, gg] of [[views[0], dGap], [views[1], -dGap]]) {
+      const e = v.q(".rp-vgap");
+      e.textContent = fmtD(gg); e.className = "rp-vgap " + (gg > 0 ? "loss" : gg < 0 ? "gain" : "");
+      v.q(".rp-vzone").innerHTML = z ? `<b>${z.id}</b> ${z.kind === "loss" ? "lost" : "gained"} ${fmtT(Math.round(z.ms))} · ${esc((z.tips || [])[0] || "")}` : "";
+      v.q(".rp-vzone").hidden = !z;
+    }
+    syncVideos(st);
+  }
+
+  // ---------------- real videos of the runs (recorded in Trackmania), synced and overlaid
+  function setupVideo(v) {
+    v.offset = 0; v.adjust = false; v.mute = true;
+    v.host.insertAdjacentHTML("beforeend", `<div class="rp-vgap"></div><div class="rp-vzone" hidden></div>`);
+    v.vbar.innerHTML = `
+      <label class="btn">🎬 Load video of this run…<input type="file" accept="video/*" hidden></label>
+      <span class="rp-vctl" hidden>
+        <button class="btn" data-adj>Set race start…</button>
+        <button class="btn" data-n="-0.1" title="Video 0.1 s earlier">−0.1s</button><button class="btn" data-n="-0.0333" title="One frame earlier">−1f</button>
+        <button class="btn" data-n="0.0333" title="One frame later">+1f</button><button class="btn" data-n="0.1" title="Video 0.1 s later">+0.1s</button>
+        <label class="sub"><input type="checkbox" data-mute checked> Mute</label>
+        <button class="btn" data-rm title="Remove the video">✕</button>
+      </span>
+      <div class="sub rp-vmsg"></div>`;
+    const q = s => v.vbar.querySelector(s);
+    v.vq = q;
+    q("input[type=file]").onchange = e => { const f = e.target.files[0]; if (f) loadVideo(v, f); e.target.value = ""; };
+    q("[data-adj]").onclick = () => v.adjust ? finishAdjust(v) : startAdjust(v);
+    v.vbar.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { v.offset += +b.dataset.n; showOffset(v); draw(); });
+    q("[data-mute]").onchange = e => { v.mute = e.target.checked; draw(); };
+    q("[data-rm]").onclick = () => removeVideo(v);
+  }
+  function removeVideo(v) {
+    if (!v.video) return;
+    v.video.pause(); URL.revokeObjectURL(v.video.src); v.video.remove(); v.video = null; v.adjust = false;
+    v.host.classList.remove("has-video", "adjust");
+    v.vq(".rp-vctl").hidden = true; v.vq(".rp-vmsg").textContent = "";
+    draw();
+  }
+  function loadVideo(v, file) {
+    removeVideo(v);
+    const vid = document.createElement("video");
+    vid.className = "rp-video"; vid.muted = true; vid.playsInline = true; vid.preload = "auto";
+    vid.src = URL.createObjectURL(file);
+    v.host.prepend(vid); v.host.classList.add("has-video"); v.video = vid; v.offset = 0;
+    v.vq(".rp-vctl").hidden = false;
+    vid.onloadedmetadata = () => startAdjust(v);
+    vid.onerror = () => { v.vq(".rp-vmsg").textContent = "This video can't be played here. Try an MP4 (H.264) or WebM file."; };
+  }
+  const viewTime = v => { const st = state(); return v === views[0] ? st.ta : st.tb; };
+  function startAdjust(v) {
+    setPlaying(false);
+    v.adjust = true; v.video.controls = true; v.host.classList.add("adjust");
+    v.vq("[data-adj]").textContent = "✓ Use this frame";
+    v.vq(".rp-vmsg").textContent = viewTime(v) <= 0
+      ? "Drag the video to the moment the race timer starts (0.000, right after the countdown), then click ✓ Use this frame."
+      : `Drag the video to the moment its race timer shows ${fmtT(viewTime(v))}, then click ✓ Use this frame.`;
+  }
+  function finishAdjust(v) {
+    v.offset = v.video.currentTime - viewTime(v) / 1000;
+    v.adjust = false; v.video.controls = false; v.host.classList.remove("adjust");
+    v.vq("[data-adj]").textContent = "Set race start…";
+    showOffset(v); draw();
+  }
+  function showOffset(v) {
+    const s = v.offset;
+    v.vq(".rp-vmsg").textContent = `Synced: the race starts ${Math.abs(s).toFixed(2)} s ${s >= 0 ? "into" : "before the start of"} the video. Use ±1f / ±0.1s if it drifts.`;
+  }
+  function syncVideos(st) {
+    const rate = +$("rp-rate").value;
+    for (const v of views) {
+      const vid = v.video;
+      if (!vid || v.adjust || !vid.duration) continue;
+      vid.muted = v.mute;
+      const tme = v === views[0] ? st.ta : st.tb;
+      const target = v.offset + tme / 1000;
+      if (target < 0 || target >= vid.duration) { if (!vid.paused) vid.pause(); continue; }
+      if (playing) {
+        // in "same spot" sync, B runs faster or slower than A: match its speed to how fast its time moves
+        let r = rate;
+        if (v === views[1] && sync.value === "spot") {
+          const s2 = state(t + 200);
+          r = Math.max(0.0625, Math.min(16, rate * (s2.tb - st.tb) / 200 || rate));
+        }
+        if (Math.abs(vid.playbackRate - r) > 0.01) vid.playbackRate = r;
+        if (vid.paused) vid.play().catch(() => {});
+        if (Math.abs(vid.currentTime - target) > 0.3) vid.currentTime = target;
+      } else {
+        if (!vid.paused) vid.pause();
+        if (Math.abs(vid.currentTime - target) > 0.01) vid.currentTime = target;
+      }
+    }
   }
 
   function frame(now) {
     if (!playing) return;
-    t += (now - last) * +$("rp-rate").value; last = now;
+    // with Player A's video playing, follow the video's own clock so the two never drift apart
+    const va = views[0].video;
+    if (va && !views[0].adjust && !va.paused && !va.seeking && sync.value === "time" && t < TA[TA.length - 1])
+      t = (va.currentTime - views[0].offset) * 1000;
+    else t += (now - last) * +$("rp-rate").value;
+    last = now;
     if (t >= tEnd) { t = tEnd; setPlaying(false); }
     draw();
     if (playing) requestAnimationFrame(frame);
@@ -646,7 +764,10 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll)
   function setPlaying(on) {
     if (on && t >= tEnd) t = tStart;
     playing = on; $("rp-play").textContent = on ? "⏸ Pause" : "▶ Play";
-    if (on) { last = performance.now(); requestAnimationFrame(frame); }
+    if (on) {
+      for (const v of views) if (v.adjust) finishAdjust(v);
+      last = performance.now(); requestAnimationFrame(frame);
+    } else draw();
   }
   const seek = tt => { t = Math.max(tStart, Math.min(tEnd, tt)); draw(); };
   $("rp-play").onclick = () => setPlaying(!playing);
