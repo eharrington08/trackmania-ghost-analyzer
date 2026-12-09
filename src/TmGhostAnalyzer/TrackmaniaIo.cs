@@ -48,6 +48,49 @@ public static class TrackmaniaIo
         };
     }
 
+    static readonly string[] CampaignTypes = ["seasonal", "weeklyshorts", "weeklygrands", "club"];
+
+    /// <summary>One page of campaigns of a type (seasonal, weeklyshorts, weeklygrands, club).</summary>
+    public static async Task<object> Campaigns(string type, int page, string? search)
+    {
+        if (!CampaignTypes.Contains(type)) throw new ArgumentException($"Unknown campaign type '{type}'.");
+        var url = $"{Base}/api/campaigns/{type}/{Math.Max(0, page)}";
+        if (!string.IsNullOrWhiteSpace(search)) url += "?search=" + Uri.EscapeDataString(search.Trim());
+        var root = JsonNode.Parse(await Http.GetStringAsync(url));
+        var list = root?["campaigns"]?.AsArray() ?? [];
+        return new
+        {
+            pageCount = (int?)root?["pageCount"] ?? 1,
+            campaigns = list.Select(c => new
+            {
+                id = (int?)c?["id"],
+                name = (string?)c?["name"],
+                clubId = (int?)c?["clubid"],
+                clubName = (string?)c?["clubname"],
+                mapCount = (int?)c?["mapcount"],
+                timestamp = (long?)c?["timestamp"],
+            }).ToList(),
+        };
+    }
+
+    /// <summary>The maps of one campaign. club = "seasonal" / "weeklyshorts" / ... for official ones, else the club id.</summary>
+    public static async Task<object> Campaign(string club, int id)
+    {
+        if (!(CampaignTypes.Contains(club) || club.All(char.IsDigit)) || club.Length == 0)
+            throw new ArgumentException("Bad campaign club.");
+        var c = JsonNode.Parse(await Http.GetStringAsync($"{Base}/api/campaign/{club}/{id}"));
+        return new
+        {
+            name = (string?)c?["name"],
+            maps = (c?["playlist"]?.AsArray() ?? []).Select(m => new
+            {
+                uid = (string?)m?["mapUid"],
+                name = (string?)m?["name"],
+                authorTime = (int?)m?["authorScore"],
+            }).Where(m => m.uid != null).ToList(),
+        };
+    }
+
     /// <summary>Download (or reuse) a leaderboard ghost and return its path.</summary>
     public static async Task<string> DownloadGhost(string uid, string accountId, int time, string url)
     {

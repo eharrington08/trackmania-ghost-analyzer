@@ -76,3 +76,10 @@ input[type=number] { width: 80px; padding: 3px 6px; }
   background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px;
   padding: 10px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); white-space: pre-line; }
 #toast.err { border-left-color: var(--loss-text); }
+.pane { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.row { display: flex; gap: 6px; }
+.row input[type=search] { flex: 1; min-width: 0; }
+select { font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+.small { font-size: 12px; font-weight: 400; }
+.crumb { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.more { align-self: center; }

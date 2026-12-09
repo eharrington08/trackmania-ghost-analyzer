@@ -1,4 +1,4 @@
-// UI for picking a map, your run and a reference, then showing the comparison report.
+// UI for picking a map (your replays or any campaign), Player A and Player B, then showing the comparison report.
 // Talks to the C# host (MainForm.cs) through chrome.webview messages.
 "use strict";
 const { analyse, stripFmt, fmtTime } = window.TmAnalysis;
@@ -33,9 +33,10 @@ const state = {
   runs: [],               // every known run: local replays + opened files
   mapNames: {},           // uid -> name fetched from trackmania.io for ghosts without one
   mapKey: null,           // selected map
-  mineKey: null,          // selected run (key)
-  tab: "world",
-  lb: { key: null, offset: 0, rows: null, error: null, loading: false },
+  a: { kind: null },      // Player A: { kind: "run", key } or { kind: "lb", uid, entry }
+  tabs: { map: "mine", a: "runs", b: "lb" },
+  lbOffset: { a: 0, b: 0 },
+  camp: { type: "seasonal", search: "", list: [], page: 0, pageCount: 1, key: null, loading: false, error: null, open: null },
   last: null,             // { mine, ref, meLabel, refLabel } of the open report
 };
 let uploadSeq = 0;
@@ -93,16 +94,18 @@ function handleParsed(results) {
   if (failed.length) toast(`Could not read ${failed.length} file(s):\n${failed.join("\n")}`, true, 10000);
   if (!added.length) { renderAll(); return; }
   const first = added[0];
-  state.mapKey = mapKeyOf(first);
-  const sameMap = added.filter(r => mapKeyOf(r) === state.mapKey);
-  const mineOnMap = state.runs.find(r => runKey(r) === state.mineKey && mapKeyOf(r) === state.mapKey);
-  const localOnMap = runsOn(state.mapKey).filter(r => r.local && !added.includes(r));
-  if (!mineOnMap) {
-    // your own replays of this map stay "your run"; opened files become references.
-    // With only opened files, the slowest one is treated as yours.
-    state.mineKey = runKey(localOnMap[0] ?? [...sameMap].sort((a, b) => (b.timeMs ?? 0) - (a.timeMs ?? 0))[0]);
+  const target = mapKeyOf(first);
+  const keepA = state.mapKey === target && playerA();
+  if (state.mapKey !== target) { state.mapKey = null; setMap(target); }
+  if (!keepA) {
+    // your own replays stay Player A; opened files go to Player B. With only opened files, the slowest is A.
+    const localOnMap = runsOn(target).filter(r => r.local && !added.includes(r));
+    const sameMap = added.filter(r => mapKeyOf(r) === target);
+    const pick = localOnMap[0] ?? [...sameMap].sort((x, y) => (y.timeMs ?? 0) - (x.timeMs ?? 0))[0];
+    state.a = { kind: "run", key: runKey(pick) };
   }
-  if (sameMap.length > 1 || mineOnMap || localOnMap.length) state.tab = "files";
+  state.tabs.map = "mine"; state.tabs.a = "runs";
+  if (runsOn(target).length > 1) state.tabs.b = "runs";
   toast(`Added ${added.length} file(s).`);
   renderAll();
 }
@@ -132,7 +135,8 @@ function maps() {
   return [...by.values()].sort((a, b) => b.latest - a.latest);
 }
 const runsOn = key => state.runs.filter(r => mapKeyOf(r) === key).sort((a, b) => (a.timeMs ?? 1e12) - (b.timeMs ?? 1e12));
-const mineRun = () => state.runs.find(r => runKey(r) === state.mineKey && mapKeyOf(r) === state.mapKey);
+const mapUid = () => state.mapKey && !state.mapKey.startsWith("nomap:") ? state.mapKey : null;
+const mapName = () => maps().find(m => m.key === state.mapKey)?.name || stripFmt(state.mapNames[state.mapKey] || "") || "Map";
 const ago = t => {
   if (!t) return "";
   const d = (Date.now() - t) / 864e5;
@@ -142,123 +146,219 @@ function runLabel(r) {
   const file = (r.fileName || "").replace(/\.(Replay|Ghost)\.Gbx$/i, "");
   return r.nickname || file || "Run";
 }
+// Player A as { time, label, isYou, key, get() }, or null when none is picked
+function playerA() {
+  const a = state.a;
+  if (a.kind === "run") {
+    const r = state.runs.find(x => runKey(x) === a.key && mapKeyOf(x) === state.mapKey);
+    return r && { time: r.timeMs, label: runLabel(r), isYou: !!r.local, key: "run:" + runKey(r), get: () => telemetryOf(r) };
+  }
+  if (a.kind === "lb" && a.uid === state.mapKey) return lbPlayer(a.entry);
+  return null;
+}
+function lbPlayer(e) {
+  const uid = mapUid();
+  return {
+    time: e.time, label: `#${e.position} ${e.name}`, isYou: false, key: "lb:" + e.accountId,
+    get: () => e.url ? api("downloadGhost", { uid, accountId: e.accountId, time: e.time, url: e.url })
+                     : Promise.reject(new Error("This entry has no downloadable ghost.")),
+  };
+}
+function setMap(key) {
+  if (state.mapKey === key) return;
+  state.mapKey = key; state.a = { kind: null };
+  state.lbOffset = { a: 0, b: 0 };
+  const local = runsOn(key);
+  if (local.length) { state.a = { kind: "run", key: runKey(local[0]) }; state.tabs.a = "runs"; state.tabs.b = local.length > 1 && !mapUid() ? "runs" : "lb"; }
+  else { state.tabs.a = "lb"; state.tabs.b = "lb"; }
+}
 
 // ------------------------------------------------------------------ rendering
-function renderAll() { renderMaps(); renderRuns(); renderRef(); }
+function renderAll() { renderTabs(); renderMaps(); renderCamps(); renderSide("a"); renderSide("b"); }
+
+function renderTabs() {
+  document.querySelectorAll(".tabs[data-group]").forEach(g => {
+    const cur = state.tabs[g.dataset.group];
+    g.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === cur));
+  });
+  document.querySelectorAll(".pane[data-pane]").forEach(p => {
+    const [g, t] = p.dataset.pane.split(":");
+    p.hidden = state.tabs[g] !== t;
+  });
+}
 
 function renderMaps() {
   const q = $("map-search").value.trim().toLowerCase();
   const list = maps().filter(m => !q || m.name.toLowerCase().includes(q) || (m.uid || "").toLowerCase().includes(q));
-  if (state.mapKey && !maps().some(m => m.key === state.mapKey)) state.mapKey = null;
-  if (!state.mapKey && list.length) state.mapKey = list[0].key;
+  if (!state.mapKey && list.length) setMap(list[0].key);
   $("maps").innerHTML = list.length ? list.map(m => `
     <button class="item${m.key === state.mapKey ? " sel" : ""}" data-key="${esc(m.key)}">
       <span class="name">${esc(m.name)}</span><span class="time">${fmtTime(m.best)}</span>
       <span class="meta">${m.runs.length} run${m.runs.length === 1 ? "" : "s"} · ${esc(ago(m.latest))}</span><span></span>
     </button>`).join("")
-    : `<div class="empty">${state.runs.length ? "No maps match." : "No replays found yet. Open replay or ghost files, drag them here, or choose your Trackmania folder (⚙ Folder)."}</div>`;
-  $("maps").querySelectorAll(".item").forEach(b => b.onclick = () => {
-    if (state.mapKey !== b.dataset.key) { state.mapKey = b.dataset.key; state.mineKey = null; }
-    renderAll();
-  });
+    : `<div class="empty">${state.runs.length ? "No maps match." : "No replays found yet. Try the Campaigns tab, open replay or ghost files, or choose your Trackmania folder (⚙ Folder)."}</div>`;
+  $("maps").querySelectorAll(".item").forEach(b => b.onclick = () => { setMap(b.dataset.key); renderAll(); });
 }
 
-function renderRuns() {
-  const runs = state.mapKey ? runsOn(state.mapKey) : [];
-  if (runs.length && !mineRun()) state.mineKey = runKey(runs[0]);
-  $("runs").innerHTML = runs.length ? runs.map(r => `
-    <button class="item${runKey(r) === state.mineKey ? " sel" : ""}" data-key="${esc(runKey(r))}" title="${esc(r.path || r.fileName)}">
-      <span class="name">${esc(runLabel(r))}${r.uploadId ? `<span class="tag">opened</span>` : ""}</span>
-      <span class="time">${fmtTime(r.timeMs)}</span>
-      <span class="meta">${esc(r.fileName)}</span><span class="meta">${esc(ago(r.modified))}</span>
-    </button>`).join("") : `<div class="empty">Pick a map.</div>`;
-  $("runs").querySelectorAll(".item").forEach(b => b.onclick = () => { state.mineKey = b.dataset.key; renderAll(); });
+function renderCamps() {
+  const c = state.camp, el = $("camps");
+  if (state.tabs.map !== "camp") return;
+  if (c.open) {
+    const o = c.open;
+    el.innerHTML = `<div class="crumb"><button class="btn" id="camp-back">‹ Campaigns</button>${esc(stripFmt(o.name || ""))}</div>` +
+      (o.loading ? `<div class="empty">Loading maps…</div>` : o.error ? `<div class="empty">Couldn't load: ${esc(o.error)}</div>` :
+      o.maps.map(m => {
+        const n = runsOn(m.uid).length;
+        return `
+        <button class="item${m.uid === state.mapKey ? " sel" : ""}" data-uid="${esc(m.uid)}">
+          <span class="name">${esc(stripFmt(m.name))}</span><span class="time">${fmtTime(m.authorTime)}</span>
+          <span class="meta">Author time${n ? ` · ${n} of your runs` : ""}</span><span></span>
+        </button>`;
+      }).join(""));
+    $("camp-back").onclick = () => { c.open = null; renderCamps(); };
+    el.querySelectorAll(".item").forEach(b => b.onclick = () => {
+      const m = o.maps.find(x => x.uid === b.dataset.uid);
+      state.mapNames[m.uid] = m.name;
+      setMap(m.uid); renderAll();
+    });
+    return;
+  }
+  if (c.key !== `${c.type}|${c.search}` && !c.loading) { loadCampaigns(true); return; }
+  // trackmania.io only searches club campaigns; the official lists are short, so filter them here
+  const q = c.type === "club" ? "" : c.search.toLowerCase();
+  const rows = c.list.map((x, i) => q && !stripFmt(x.name).toLowerCase().includes(q) ? "" : `
+    <button class="item" data-i="${i}">
+      <span class="name">${esc(stripFmt(x.name))}</span><span class="time">${x.mapCount ?? ""} maps</span>
+      <span class="meta">${esc(stripFmt(x.clubName || ""))}${x.timestamp ? `${x.clubName ? " · " : ""}${new Date(x.timestamp * 1000).toLocaleDateString()}` : ""}</span><span></span>
+    </button>`).join("");
+  el.innerHTML = rows +
+    (c.loading ? `<div class="empty">Loading campaigns…</div>` :
+     c.error ? `<div class="empty">Couldn't load campaigns: ${esc(c.error)} <button class="btn" id="camp-retry">Retry</button></div>` :
+     !c.list.length ? `<div class="empty">No campaigns found.</div>` :
+     c.page + 1 < c.pageCount ? `<button class="btn more" id="camp-more">Load more</button>` : "");
+  el.querySelectorAll(".item").forEach(b => b.onclick = () => openCampaign(c.list[+b.dataset.i]));
+  if ($("camp-more")) $("camp-more").onclick = () => loadCampaigns(false);
+  if ($("camp-retry")) $("camp-retry").onclick = () => { c.key = null; renderCamps(); };
 }
 
-function renderRef() {
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === state.tab));
-  $("ref-world").hidden = state.tab !== "world";
-  $("ref-files").hidden = state.tab !== "files";
-  const mine = mineRun();
-  const gapTo = t => (mine?.timeMs && t) ? `<span class="gap ${mine.timeMs - t > 0 ? "neg-gap" : "pos-gap"}">${fmtGap(t - mine.timeMs)}</span>` : "<span></span>";
+async function loadCampaigns(reset) {
+  const c = state.camp, key = `${c.type}|${c.search}`;
+  if (reset) { c.list = []; c.page = 0; } else c.page++;
+  c.key = key; c.loading = true; c.error = null; renderCamps();
+  try {
+    const r = await api("campaigns", { type: c.type, page: c.page, search: c.search });
+    if (c.key !== key) return;
+    c.list.push(...r.campaigns); c.pageCount = r.pageCount;
+  } catch (err) { if (c.key === key) c.error = err.message; }
+  if (c.key === key) { c.loading = false; renderCamps(); }
+}
 
-  // your other runs / opened files on this map
-  const others = state.mapKey ? runsOn(state.mapKey).filter(r => runKey(r) !== state.mineKey) : [];
-  $("ref-runs").innerHTML = others.length ? others.map(r => `
-    <button class="item" data-key="${esc(runKey(r))}">
+async function openCampaign(x) {
+  const c = state.camp;
+  const club = c.type === "club" ? String(x.clubId) : c.type;
+  const o = c.open = { name: x.name, loading: true, maps: [] };
+  renderCamps();
+  try { Object.assign(o, await api("campaign", { club, id: x.id })); }
+  catch (err) { o.error = err.message; }
+  o.loading = false;
+  if (c.open === o) renderCamps();
+}
+
+// leaderboard pages are cached by map+offset and shared by both sides
+const lbCache = new Map();
+function lbPage(uid, offset) {
+  const k = `${uid}|${offset}`;
+  let p = lbCache.get(k);
+  if (!p) {
+    lbCache.set(k, p = { loading: true, rows: [], error: null });
+    api("leaderboard", { uid, offset, length: PAGE })
+      .then(rows => { p.rows = rows; }, err => { p.error = err.message; lbCache.delete(k); })
+      .finally(() => { p.loading = false; renderSide("a"); renderSide("b"); });
+  }
+  return p;
+}
+
+function renderSide(side) {
+  const A = playerA();
+  const gapTo = t => (side === "b" && A?.time && t) ? `<span class="gap ${A.time - t > 0 ? "neg-gap" : "pos-gap"}">${fmtGap(t - A.time)}</span>` : "<span></span>";
+  const selKey = side === "a" ? A?.key : null;
+
+  // runs & files
+  const runs = state.mapKey ? runsOn(state.mapKey).filter(r => side === "a" || "run:" + runKey(r) !== A?.key) : [];
+  $(`${side}-runs`).innerHTML = runs.length ? runs.map(r => `
+    <button class="item${"run:" + runKey(r) === selKey ? " sel" : ""}" data-key="${esc(runKey(r))}" title="${esc(r.path || r.fileName)}">
       <span class="name">${esc(runLabel(r))}${r.uploadId ? `<span class="tag">opened</span>` : ""}</span><span class="time">${fmtTime(r.timeMs)}</span>
-      <span class="meta">${esc(r.fileName)}</span>${gapTo(r.timeMs)}
-    </button>`).join("") : `<div class="empty">No other runs on this map. Open a ghost or replay file to compare against it.</div>`;
-  $("ref-runs").querySelectorAll(".item").forEach(b => b.onclick = () => {
-    const ref = state.runs.find(r => runKey(r) === b.dataset.key);
-    compare(b, ref, () => telemetryOf(ref), runLabel(ref));
+      <span class="meta">${esc(r.fileName)}${side === "a" ? " · " + esc(ago(r.modified)) : ""}</span>${gapTo(r.timeMs)}
+    </button>`).join("")
+    : `<div class="empty">${!state.mapKey ? "Pick a map." : side === "a" ? "You have no runs on this map. Pick someone from the Leaderboard tab, or open a ghost file." : "No other runs on this map. Use the Leaderboard tab or open a ghost file."}</div>`;
+  $(`${side}-runs`).querySelectorAll(".item").forEach(b => b.onclick = () => {
+    const r = state.runs.find(x => runKey(x) === b.dataset.key);
+    if (side === "a") { state.a = { kind: "run", key: runKey(r) }; renderSide("a"); renderSide("b"); }
+    else compare(b, { time: r.timeMs, label: runLabel(r), get: () => telemetryOf(r) });
   });
 
-  // world leaderboard
-  const uid = state.mapKey && !state.mapKey.startsWith("nomap:") ? state.mapKey : null;
-  const lb = state.lb;
-  if (state.tab === "world" && uid && lb.key !== `${uid}|${lb.offset}` && !lb.loading) loadLeaderboard(uid, lb.key?.startsWith(uid + "|") ? lb.offset : 0);
-  $("lb-prev").disabled = !uid || lb.offset === 0 || lb.loading;
-  $("lb-next").disabled = !uid || lb.loading || (lb.rows && lb.rows.length < PAGE);
-  $("lb-range").textContent = uid ? `Ranks ${lb.offset + 1}–${lb.offset + PAGE}` : "";
+  // leaderboard
+  const uid = mapUid(), offset = state.lbOffset[side];
+  const p = uid && state.tabs[side] === "lb" ? lbPage(uid, offset) : null;
+  $(`${side}-prev`).disabled = !uid || offset === 0;
+  $(`${side}-next`).disabled = !uid || !p || p.loading || p.rows.length < PAGE;
+  $(`${side}-range`).textContent = uid ? `Ranks ${offset + 1}–${offset + PAGE}` : "";
   let html;
   if (!uid) html = `<div class="empty">${state.mapKey ? "This file doesn't say which map it is on, so there is no leaderboard." : "Pick a map."}</div>`;
-  else if (lb.loading || lb.key !== `${uid}|${lb.offset}`) html = `<div class="empty">Loading leaderboard…</div>`;
-  else if (lb.error) html = `<div class="empty">Couldn't load the leaderboard: ${esc(lb.error)} <button class="btn" id="lb-retry">Retry</button></div>`;
-  else if (!lb.rows.length) html = `<div class="empty">No leaderboard entries here (unranked map, or past the last rank).</div>`;
-  else html = lb.rows.map((e, i) => `
-    <button class="item lb" data-i="${i}">
+  else if (!p || p.loading) html = `<div class="empty">Loading leaderboard…</div>`;
+  else if (p.error) html = `<div class="empty">Couldn't load the leaderboard: ${esc(p.error)} <button class="btn" data-retry>Retry</button></div>`;
+  else if (!p.rows.length) html = `<div class="empty">No leaderboard entries here (unranked map, or past the last rank).</div>`;
+  else html = p.rows.map((e, i) => {
+    const k = "lb:" + e.accountId;
+    return `
+    <button class="item lb${k === selKey ? " sel" : ""}" data-i="${i}"${side === "b" && k === A?.key ? " disabled title=\"This is Player A\"" : ""}>
       <span class="pos">#${e.position}</span><span class="name">${esc(e.name || "?")}</span><span class="time">${fmtTime(e.time)}</span>
       <span class="meta">${esc(e.zone || "")}</span>${gapTo(e.time)}
-    </button>`).join("");
-  $("lb").innerHTML = html;
-  if ($("lb-retry")) $("lb-retry").onclick = () => { loadLeaderboard(uid, lb.offset); renderRef(); };
-  $("lb").querySelectorAll(".item").forEach(b => b.onclick = () => {
-    const e = lb.rows[+b.dataset.i];
-    if (!e.url) { toast("This entry has no downloadable ghost.", true); return; }
-    compare(b, null, () => api("downloadGhost", { uid, accountId: e.accountId, time: e.time, url: e.url }), `#${e.position} ${e.name}`);
+    </button>`;
+  }).join("");
+  const box = $(`${side}-lb`);
+  box.innerHTML = html;
+  box.querySelector("[data-retry]")?.addEventListener("click", () => renderSide(side));
+  box.querySelectorAll(".item").forEach(b => b.onclick = () => {
+    const e = p.rows[+b.dataset.i];
+    if (side === "a") { state.a = { kind: "lb", uid, entry: e }; renderSide("a"); renderSide("b"); }
+    else compare(b, lbPlayer(e));
   });
-}
-
-async function loadLeaderboard(uid, offset) {
-  const lb = state.lb;
-  lb.loading = true; lb.offset = offset; lb.error = null;
-  try { lb.rows = await api("leaderboard", { uid, offset, length: PAGE }); }
-  catch (err) { lb.rows = []; lb.error = err.message; }
-  lb.key = `${uid}|${offset}`; lb.loading = false;
-  renderRef();
 }
 
 // ------------------------------------------------------------------ compare + report
 let busy = false;
-async function compare(button, refRun, getRef, refLabel) {
-  const mine = mineRun();
-  if (!mine) { toast("Pick your run first (column 2).", true); return; }
+async function compare(button, B) {
+  const A = playerA();
+  if (!A) { toast("Pick Player A first (column 2).", true); return; }
   if (busy) return;
   busy = true; button.classList.add("busy");
-  const oldTime = button.querySelector(".time")?.textContent;
-  if (button.querySelector(".time")) button.querySelector(".time").textContent = "loading…";
+  const t = button.querySelector(".time"), oldTime = t?.textContent;
+  if (t) t.textContent = "loading…";
   try {
-    const [me, ref] = await Promise.all([telemetryOf(mine), getRef()]);
+    const [me, ref] = await Promise.all([A.get(), B.get()]);
     if (me.mapUid && ref.mapUid && me.mapUid !== ref.mapUid)
       throw new Error("These two runs are on different maps, so they can't be compared.");
-    state.last = { me, ref, meLabel: stripFmt(me.nickname) || runLabel(mine), refLabel: refLabel || stripFmt(ref.nickname) || "Reference" };
-    if (state.last.meLabel === state.last.refLabel) state.last.refLabel += " (reference)";
+    state.last = {
+      me, ref, meIsYou: A.isYou,
+      meLabel: A.isYou ? (stripFmt(me.nickname) || A.label) : A.label,
+      refLabel: B.label || stripFmt(ref.nickname) || "Reference",
+    };
+    if (state.last.meLabel === state.last.refLabel) state.last.refLabel += " (B)";
     $("mirror").checked = false;
     showReport();
   } catch (err) {
     toast(err.message, true);
   } finally {
     busy = false; button.classList.remove("busy");
-    if (oldTime != null && button.querySelector(".time")) button.querySelector(".time").textContent = oldTime;
+    if (t) t.textContent = oldTime;
   }
 }
 
 let reportTemplate = null;
 async function showReport() {
-  const { me, ref, meLabel, refLabel } = state.last;
-  const map = maps().find(m => m.key === state.mapKey);
-  const data = analyse(me, ref, { meLabel, refLabel, mirror: $("mirror").checked, mapName: map?.name });
+  const { me, ref, meLabel, refLabel, meIsYou } = state.last;
+  const data = analyse(me, ref, { meLabel, refLabel, meIsYou, mirror: $("mirror").checked, mapName: mapName() });
   reportTemplate ??= await (await fetch("report.html")).text();
   // "</" would end the <script> early; JSON stays valid with the escaped slash
   const json = JSON.stringify(data).replace(/<\//g, "<\\/");
@@ -280,13 +380,21 @@ $("pick-folder").onclick = async () => {
   try { if (await api("pickTmFolder")) loadLibrary(); } catch (err) { toast(err.message, true); }
 };
 $("map-search").oninput = renderMaps;
-document.querySelectorAll(".tab").forEach(t => t.onclick = () => { state.tab = t.dataset.tab; renderRef(); });
-$("lb-prev").onclick = () => { const uid = state.mapKey; loadLeaderboard(uid, Math.max(0, state.lb.offset - PAGE)); renderRef(); };
-$("lb-next").onclick = () => { const uid = state.mapKey; loadLeaderboard(uid, state.lb.offset + PAGE); renderRef(); };
-$("lb-rank").onchange = e => {
-  const rank = Math.max(1, Math.floor(+e.target.value || 1));
-  loadLeaderboard(state.mapKey, Math.floor((rank - 1) / PAGE) * PAGE); renderRef();
+let campTimer;
+$("camp-search").oninput = e => {
+  clearTimeout(campTimer);
+  campTimer = setTimeout(() => { state.camp.search = e.target.value.trim(); state.camp.open = null; renderCamps(); }, 350);
 };
+$("camp-type").onchange = e => { state.camp.type = e.target.value; state.camp.open = null; renderCamps(); };
+document.querySelectorAll(".tabs[data-group] .tab").forEach(t => t.onclick = () => {
+  state.tabs[t.closest(".tabs").dataset.group] = t.dataset.tab; renderAll();
+});
+for (const side of ["a", "b"]) {
+  const go = off => { state.lbOffset[side] = Math.max(0, off); renderSide(side); };
+  $(`${side}-prev`).onclick = () => go(state.lbOffset[side] - PAGE);
+  $(`${side}-next`).onclick = () => go(state.lbOffset[side] + PAGE);
+  $(`${side}-rank`).onchange = e => go(Math.floor((Math.max(1, Math.floor(+e.target.value || 1)) - 1) / PAGE) * PAGE);
+}
 $("back").onclick = () => { $("report-view").hidden = true; $("picker").hidden = false; $("report").srcdoc = ""; };
 $("mirror").onchange = () => showReport();
 $("save").onclick = async () => {

@@ -5,8 +5,10 @@ a time-gap graph along the track, speed / line / steering / brake traces, a top-
 racing lines, per-checkpoint sector splits, and a list of the stretches that cost you the most,
 with hints such as *"you arrived 15 km/h slower"*, *"braking 0.40s vs 0.10s"* or *"different route"*.
 
-- **Pick a map and a run** from your own replays (found automatically in `Documents\Trackmania\Replays`).
-- **Compare against anyone on the world leaderboard.** Their ghost is downloaded from trackmania.io.
+- **Pick a map** from your own replays (found automatically in `Documents\Trackmania\Replays`) or from
+  any campaign: Seasonal, Weekly Shorts, Weekly Grands or club campaigns.
+- **Compare any two players:** you against someone on the world leaderboard, or two other players
+  against each other. Leaderboard ghosts are downloaded from trackmania.io.
 - **Or open / drag in any `.Replay.Gbx` or `.Ghost.Gbx` file**, e.g. a ghost a friend sent you.
 - Save any comparison as a standalone HTML report.
 
@@ -24,12 +26,13 @@ and current Windows 10; if it's missing, the app tells you where to get it.
 
 ## How to use
 
-1. **Map:** your maps, most recently played first (search box at the top).
-2. **Your run:** your replays on that map; the fastest is selected.
-3. **Compare against:**
-   - *World leaderboard*: click any player. Use **Next / Prev** or type a **Rank** to jump
-     (e.g. someone just ahead of you).
-   - *Your runs & files*: your other runs on the map, or files you opened.
+1. **Map:** *My replays* lists your maps, most recently played first. *Campaigns* lets you browse
+   and search Seasonal, Weekly and club campaigns and pick any map in them.
+2. **Player A:** usually you (your fastest run is selected). Switch to *Leaderboard* to pick
+   any other player instead.
+3. **Player B:** click anyone to compare against Player A.
+   - *Leaderboard*: use **Next / Prev** or type a **Rank** to jump (e.g. someone just ahead of you).
+   - *My runs & files*: your other runs on the map, or files you opened.
 
 The report opens. Hover the charts to read values; drag across a chart to zoom in; click a loss
 zone or a sector to zoom there. **Mirror** flips left/right if the map ever looks mirrored.

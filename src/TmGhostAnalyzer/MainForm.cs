@@ -149,6 +149,10 @@ public sealed class MainForm : Form
                 }
             case "leaderboard":
                 return await TrackmaniaIo.Leaderboard(S("uid"), I("offset", 0), Math.Clamp(I("length", 25), 1, 100));
+            case "campaigns":
+                return await TrackmaniaIo.Campaigns(S("type"), I("page", 0), (string?)a["search"]);
+            case "campaign":
+                return await TrackmaniaIo.Campaign(S("club"), I("id", 0));
             case "mapInfo":
                 return await TrackmaniaIo.MapInfo(S("uid"));
             case "downloadGhost":

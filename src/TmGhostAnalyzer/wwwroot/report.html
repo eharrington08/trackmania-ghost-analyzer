@@ -88,7 +88,7 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
       <div class="hint">Hover the charts below to move the markers. Drag across a chart to zoom into a stretch; numbered boxes are loss (L) and gain (G) zones.</div>
     </div>
     <div class="card">
-      <h2>Where you lost time</h2>
+      <h2 id="zones-h">Where you lost time</h2>
       <div class="zones" id="zones"></div>
     </div>
   </section>
@@ -170,13 +170,14 @@ document.title = `${DATA.map.name} – ghost comparison`;
 $("subtitle").textContent = `${DATA.me.label} vs ${DATA.ref.label} · ${Math.round(L)} m of track · ${DATA.sectors.length} sector${DATA.sectors.length === 1 ? "" : "s"}`;
 const worstSector = [...DATA.sectors].sort((a, b) => b.loss - a.loss)[0];
 const tiles = [
-  ["Your time", fmtT(DATA.me.time), DATA.me.label],
+  [DATA.me.isYou === false ? `${DATA.me.label}` : "Your time", fmtT(DATA.me.time), DATA.me.isYou === false ? "Player A" : DATA.me.label],
   ["Reference", fmtT(DATA.ref.time), DATA.ref.label],
   ["Gap", fmtD(gap), gap > 0 ? "behind the reference" : "ahead of the reference"],
   worstSector ? ["Most time lost", `Sector ${worstSector.n}`, `${fmtD(worstSector.loss)} of ${fmtD(gap)}`] : null,
   DATA.losses[0] ? ["Biggest single loss", fmtD(Math.round(DATA.losses[0].ms)), `${Math.round(DATA.losses[0].s0)}–${Math.round(DATA.losses[0].s1)} m`] : null,
 ].filter(Boolean);
 $("tiles").innerHTML = tiles.map(([k, v, n]) => `<div class="card tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="n">${esc(n)}</div></div>`).join("");
+if (DATA.me.isYou === false) $("zones-h").textContent = `Where ${DATA.me.label} lost time to ${DATA.ref.label}`;
 const legendHtml = `<span><span class="sw" style="background:var(--series-1)"></span>${esc(DATA.me.label)}</span>
   <span><span class="sw" style="background:var(--series-2)"></span>${esc(DATA.ref.label)}</span>`;
 $("legend-map").innerHTML = legendHtml;

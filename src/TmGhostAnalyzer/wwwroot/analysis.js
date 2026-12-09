@@ -264,7 +264,7 @@
     const b01 = a => a.map(v => (v ? 1 : 0));
     return {
       map: { uid: mine.mapUid ?? refT.mapUid, name: stripFmt(mine.mapName || refT.mapName || opts.mapName || "") },
-      me: { label: opts.meLabel ?? (stripFmt(mine.nickname) || "You"), time: rtMe, cps: cpMe, respawns: mine.respawns, source: mine.source },
+      me: { isYou: opts.meIsYou ?? true, label: opts.meLabel ?? (stripFmt(mine.nickname) || "You"), time: rtMe, cps: cpMe, respawns: mine.respawns, source: mine.source },
       ref: { label: opts.refLabel ?? (stripFmt(refT.nickname) || "Reference"), time: rtRef, cps: cpRef, respawns: refT.respawns, source: refT.source },
       series: {
         me: { t: me.t, x: r2(me.x), z: r2(me.z), s: r2(s), speed: r2(me.speed), delta: delta.map(Math.round), lat: r2(lat),

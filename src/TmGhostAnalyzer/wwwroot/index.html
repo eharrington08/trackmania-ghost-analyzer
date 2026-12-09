@@ -28,38 +28,65 @@
   <div class="cols">
     <section class="col card">
       <h2><span class="step">1</span> Map</h2>
-      <input id="map-search" type="search" placeholder="Search maps" autocomplete="off">
-      <div class="list" id="maps"></div>
+      <div class="tabs" role="tablist" data-group="map">
+        <button class="tab" data-tab="mine">My replays</button>
+        <button class="tab" data-tab="camp">Campaigns</button>
+      </div>
+      <div class="pane" data-pane="map:mine">
+        <input id="map-search" type="search" placeholder="Search my maps" autocomplete="off">
+        <div class="list" id="maps"></div>
+      </div>
+      <div class="pane" data-pane="map:camp">
+        <div class="row">
+          <select id="camp-type">
+            <option value="seasonal">Seasonal</option>
+            <option value="weeklyshorts">Weekly Shorts</option>
+            <option value="weeklygrands">Weekly Grands</option>
+            <option value="club">Club campaigns</option>
+          </select>
+          <input id="camp-search" type="search" placeholder="Search campaigns" autocomplete="off">
+        </div>
+        <div class="list" id="camps"></div>
+      </div>
     </section>
 
     <section class="col card">
-      <h2><span class="step">2</span> Your run</h2>
-      <div class="list" id="runs"></div>
+      <h2><span class="step">2</span> Player A <span class="sub small">(usually you)</span></h2>
+      <div class="tabs" role="tablist" data-group="a">
+        <button class="tab" data-tab="runs">My runs &amp; files</button>
+        <button class="tab" data-tab="lb">Leaderboard</button>
+      </div>
+      <div class="pane" data-pane="a:runs"><div class="list" id="a-runs"></div></div>
+      <div class="pane" data-pane="a:lb">
+        <div class="lb-bar">
+          <button class="btn" id="a-prev">‹</button><span id="a-range" class="sub"></span><button class="btn" id="a-next">›</button>
+          <label class="sub jump">Rank <input id="a-rank" type="number" min="1" step="1"></label>
+        </div>
+        <div class="list" id="a-lb"></div>
+      </div>
     </section>
 
     <section class="col card wide">
-      <h2><span class="step">3</span> Compare against</h2>
-      <div class="tabs" role="tablist">
-        <button class="tab" data-tab="world" role="tab">World leaderboard</button>
-        <button class="tab" data-tab="files" role="tab">Your runs &amp; files</button>
+      <h2><span class="step">3</span> Player B <span class="sub small">(compare against; click to open the report)</span></h2>
+      <div class="tabs" role="tablist" data-group="b">
+        <button class="tab" data-tab="lb">Leaderboard</button>
+        <button class="tab" data-tab="runs">My runs &amp; files</button>
       </div>
-      <div id="ref-world">
+      <div class="pane" data-pane="b:lb">
         <div class="lb-bar">
-          <button class="btn" id="lb-prev">‹ Prev</button>
-          <span id="lb-range" class="sub"></span>
-          <button class="btn" id="lb-next">Next ›</button>
-          <label class="sub jump">Rank <input id="lb-rank" type="number" min="1" step="1"></label>
+          <button class="btn" id="b-prev">‹ Prev</button><span id="b-range" class="sub"></span><button class="btn" id="b-next">Next ›</button>
+          <label class="sub jump">Rank <input id="b-rank" type="number" min="1" step="1"></label>
         </div>
-        <div class="list" id="lb"></div>
-        <div class="note">Leaderboard and ghosts from <a href="https://trackmania.io" target="_blank">trackmania.io</a>.</div>
+        <div class="list" id="b-lb"></div>
+        <div class="note">Leaderboards, campaigns and ghosts from <a href="https://trackmania.io" target="_blank">trackmania.io</a>.</div>
       </div>
-      <div id="ref-files" hidden>
-        <div class="list" id="ref-runs"></div>
+      <div class="pane" data-pane="b:runs">
+        <div class="list" id="b-runs"></div>
         <button class="btn" id="open-files-2">Open a ghost or replay file…</button>
       </div>
     </section>
   </div>
-  <footer class="hint">Pick a map and your run, then click a reference to compare. You can also drag replay or ghost files (.Replay.Gbx / .Ghost.Gbx) onto this window.</footer>
+  <footer class="hint">Pick a map (from your replays or any campaign), pick Player A, then click Player B to compare. Both can be anyone on the leaderboard. You can also drag .Replay.Gbx / .Ghost.Gbx files onto this window.</footer>
 </main>
 
 <!-- report -->
