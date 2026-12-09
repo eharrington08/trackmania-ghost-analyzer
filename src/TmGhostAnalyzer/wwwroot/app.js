@@ -299,6 +299,9 @@ function renderSide(side) {
 
   // leaderboard
   const uid = mapUid(), offset = state.lbOffset[side];
+  const f = finds[side];
+  if (f.q && f.uid !== uid) f.q = $(`${side}-find`).value = "";
+  if (f.q) return renderFind(side, uid, A, selKey, gapTo);
   const p = uid && state.tabs[side] === "lb" ? lbPage(uid, offset) : null;
   $(`${side}-prev`).disabled = !uid || offset === 0;
   $(`${side}-next`).disabled = !uid || !p || p.loading || p.rows.length < PAGE;
@@ -321,6 +324,59 @@ function renderSide(side) {
   box.querySelector("[data-retry]")?.addEventListener("click", () => renderSide(side));
   box.querySelectorAll(".item").forEach(b => b.onclick = () => {
     const e = p.rows[+b.dataset.i];
+    if (side === "a") { state.a = { kind: "lb", uid, entry: e }; renderSide("a"); renderSide("b"); }
+    else compare(b, lbPlayer(e));
+  });
+}
+
+// ------------------------------------------------------------------ find a player by name
+// trackmania.io can't look up one player's time without a login, so scan the leaderboard
+// 100 ranks per request and keep the names that match.
+const FIND_PAGE = 100, FIND_STEP = 1000;
+const finds = { a: { q: "" }, b: { q: "" } };
+const findPages = new Map(); // `${uid}|${offset}` -> Promise<rows>
+function findPage(uid, offset) {
+  const k = `${uid}|${offset}`;
+  if (!findPages.has(k)) findPages.set(k, api("leaderboard", { uid, offset, length: FIND_PAGE }).catch(err => { findPages.delete(k); throw err; }));
+  return findPages.get(k);
+}
+async function runFind(side, more) {
+  const f = finds[side], uid = mapUid();
+  if (!f.q || !uid) { renderSide(side); return; }
+  const run = f.run = {};
+  if (!more) Object.assign(f, { uid, hits: [], checked: 0, limit: FIND_STEP, done: false, error: null });
+  else f.limit += FIND_STEP;
+  f.loading = true; renderSide(side);
+  const q = f.q.toLowerCase();
+  try {
+    while (f.checked < f.limit && !f.done) {
+      const rows = await findPage(uid, f.checked);
+      if (f.run !== run) return;            // a newer search replaced this one
+      f.hits.push(...rows.filter(e => stripFmt(e.name || "").toLowerCase().includes(q)));
+      f.checked += FIND_PAGE;
+      if (rows.length < FIND_PAGE) f.done = true;
+      renderSide(side);
+    }
+  } catch (err) { if (f.run === run) f.error = err.message; }
+  if (f.run === run) { f.loading = false; renderSide(side); }
+}
+function renderFind(side, uid, A, selKey, gapTo) {
+  const f = finds[side];
+  const status = f.error ? `Search stopped: ${esc(f.error)}`
+    : f.loading ? `Searching… checked the top ${f.checked.toLocaleString()}`
+    : f.done ? `Searched the whole leaderboard (${f.checked.toLocaleString()} ranks).`
+    : `Searched the top ${f.checked.toLocaleString()}. <button class="btn" data-more>Search the next ${FIND_STEP.toLocaleString()}</button>`;
+  $(`${side}-lb`).innerHTML = f.hits.map((e, i) => {
+    const k = "lb:" + e.accountId;
+    return `
+    <button class="item lb${k === selKey ? " sel" : ""}" data-i="${i}"${side === "b" && k === A?.key ? " disabled title=\"This is Player A\"" : ""}>
+      <span class="pos">#${e.position}</span><span class="name">${esc(e.name || "?")}</span><span class="time">${fmtTime(e.time)}</span>
+      <span class="meta">${esc(e.zone || "")}</span>${gapTo(e.time)}
+    </button>`;
+  }).join("") + `<div class="empty">${!f.hits.length && !f.loading ? `No “${esc(f.q)}” found. ` : ""}${status}</div>`;
+  $(`${side}-lb`).querySelector("[data-more]")?.addEventListener("click", () => runFind(side, true));
+  $(`${side}-lb`).querySelectorAll(".item").forEach(b => b.onclick = () => {
+    const e = f.hits[+b.dataset.i];
     if (side === "a") { state.a = { kind: "lb", uid, entry: e }; renderSide("a"); renderSide("b"); }
     else compare(b, lbPlayer(e));
   });
@@ -393,7 +449,12 @@ for (const side of ["a", "b"]) {
   const go = off => { state.lbOffset[side] = Math.max(0, off); renderSide(side); };
   $(`${side}-prev`).onclick = () => go(state.lbOffset[side] - PAGE);
   $(`${side}-next`).onclick = () => go(state.lbOffset[side] + PAGE);
-  $(`${side}-rank`).onchange = e => go(Math.floor((Math.max(1, Math.floor(+e.target.value || 1)) - 1) / PAGE) * PAGE);
+  $(`${side}-rank`).onchange = e => { finds[side].q = $(`${side}-find`).value = ""; go(Math.floor((Math.max(1, Math.floor(+e.target.value || 1)) - 1) / PAGE) * PAGE); };
+  let timer;
+  $(`${side}-find`).oninput = e => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { finds[side].q = e.target.value.trim(); finds[side].run = null; runFind(side, false); }, 400);
+  };
 }
 $("back").onclick = () => { $("report-view").hidden = true; $("picker").hidden = false; $("report").srcdoc = ""; };
 $("mirror").onchange = () => showReport();

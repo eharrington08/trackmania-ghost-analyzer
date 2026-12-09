@@ -33,7 +33,8 @@ and current Windows 10; if it's missing, the app tells you where to get it.
 2. **Player A:** usually you (your fastest run is selected). Switch to *Leaderboard* to pick
    any other player instead.
 3. **Player B:** click anyone to compare against Player A.
-   - *Leaderboard*: use **Next / Prev** or type a **Rank** to jump (e.g. someone just ahead of you).
+   - *Leaderboard*: use **Next / Prev**, type a **Rank** to jump (e.g. someone just ahead of you),
+     or type a name in **Find player** (searches the top 1,000; click to search deeper).
    - *My runs & files*: your other runs on the map, or files you opened.
 
 The report opens. Hover the charts to read values; drag across a chart to zoom in; click a loss

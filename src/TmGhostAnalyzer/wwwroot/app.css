@@ -83,3 +83,4 @@ select { font: inherit; color: inherit; background: var(--surface-2); border: 1p
 .small { font-size: 12px; font-weight: 400; }
 .crumb { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .more { align-self: center; }
+.find { flex-basis: 100%; }
