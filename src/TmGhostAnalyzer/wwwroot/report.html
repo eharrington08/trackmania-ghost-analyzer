@@ -69,6 +69,37 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
 .pos { color: var(--loss-text); } .neg { color: var(--gain-text); }
 .note { font-size: 12px; color: var(--text-secondary); }
 .hint { font-size: 12px; color: var(--text-secondary); }
+
+/* ---------------- replay player */
+.rp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.rp-head h2 { margin: 0; }
+.rp-ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
+.rp-ctl select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.rp-views { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 760px) { .rp-views { grid-template-columns: 1fr; } }
+.rp-view { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--page); }
+.rp-view canvas { display: block; width: 100%; height: 340px; }
+.rp-hud { position: absolute; inset: 8px 10px auto 10px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+  font-variant-numeric: tabular-nums; font-size: 13px; }
+.rp-name { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.rp-name .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.rp-clock { color: var(--text-secondary); }
+.rp-speed { font-size: 26px; font-weight: 700; line-height: 1; text-align: right; }
+.rp-speed small { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.rp-inputs { position: absolute; left: 10px; right: 10px; bottom: 8px; display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 4px 8px;
+  align-items: center; font-size: 11px; color: var(--text-secondary); pointer-events: none; }
+.rp-bar { height: 7px; border-radius: 4px; background: var(--grid); position: relative; overflow: hidden; }
+.rp-bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
+.rp-tag { position: absolute; top: 44px; left: 10px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+  background: var(--surface-1); border: 1px solid var(--border); }
+.rp-mid { display: flex; justify-content: center; align-items: baseline; gap: 16px; margin: 10px 0 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.rp-gap { font-size: 22px; font-weight: 700; }
+.rp-gap.loss { color: var(--loss-text); } .rp-gap.gain { color: var(--gain-text); }
+.rp-zone { min-height: 20px; text-align: center; font-size: 13px; color: var(--text-secondary); }
+.rp-zone b { color: var(--loss-text); } .rp-zone b.gain { color: var(--gain-text); }
+.rp-scrub { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.rp-scrub input { flex: 1; }
+.rp-scrub span { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-secondary); min-width: 120px; text-align: right; }
 </style>
 </head>
 <body>
@@ -79,6 +110,30 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--zone-sel); }
   </header>
 
   <section class="tiles" id="tiles"></section>
+
+  <section class="card" id="replay">
+    <div class="rp-head">
+      <h2>Replay, side by side</h2>
+      <div class="rp-ctl">
+        <button class="btn" id="rp-play">▶ Play</button>
+        <button class="btn" id="rp-restart" title="Back to the start">⏮</button>
+        <label>Speed <select id="rp-rate"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>×</label>
+        <label>Sync <select id="rp-sync" title="Same race time: a real ghost race. Same spot: both cars shown at the same place on the track, so you can compare lines and inputs corner by corner.">
+          <option value="time">Same race time</option><option value="spot">Same spot on track</option></select></label>
+        <label>Camera <select id="rp-zoom"><option value="70">Close</option><option value="140" selected>Medium</option><option value="320">Far</option></select></label>
+        <label title="Turn the camera with the car"><input type="checkbox" id="rp-rotate" checked> Follow heading</label>
+      </div>
+    </div>
+    <div class="rp-views">
+      <div class="rp-view" id="rp-a"></div>
+      <div class="rp-view" id="rp-b"></div>
+    </div>
+    <div class="rp-mid"><span class="rp-gap" id="rp-gap">±0.000</span><span class="sub" id="rp-dist"></span><span class="sub" id="rp-sector"></span></div>
+    <div class="rp-zone" id="rp-zone"></div>
+    <div class="rp-scrub"><input type="range" id="rp-pos" min="0" max="1000" value="0" step="1" aria-label="Replay position"><span id="rp-clock"></span></div>
+    <div class="note">Rebuilt from the replay data (positions, speed and inputs), not game video. Red/green sections on the line are where time was lost/gained. Space = play/pause, ←/→ = step half a second. Clicking a zone in the list below jumps the replay there.</div>
+  </section>
+
 
   <section class="top">
     <div class="card">
@@ -460,6 +515,163 @@ function renderAll() { renderMap(); charts.forEach(c => c.render()); renderZones
 renderSectors();
 renderAll();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+
+// ---------------------------------------------------------------- replay player
+(() => {
+  // a time axis that never goes backwards, for lookups by race time
+  const tAxis = S => { const t = S.t.slice(); for (let i = 1; i < t.length; i++) if (t[i] < t[i - 1]) t[i] = t[i - 1]; return t; };
+  const TA = tAxis(M), TB = tAxis(R);
+  const at = (S, T, key, t) => lerpAt(T, S[key], t);
+  const tEnd = Math.max(TA[TA.length - 1], TB[TB.length - 1]);
+  const tStart = Math.min(TA[0], TB[0], 0);
+  const sync = $("rp-sync"), zoomSel = $("rp-zoom"), rot = $("rp-rotate");
+  let t = tStart, playing = false, last = 0;
+
+  // world -> unrotated screen: x right, z following the map's orientation
+  const wy = z => DATA.zDown ? z : -z;
+  function heading(S, T, tt) {
+    const a = Math.max(T[0], tt - 120), b = Math.min(T[T.length - 1], tt + 120);
+    const dx = at(S, T, "x", b) - at(S, T, "x", a), dy = wy(at(S, T, "z", b)) - wy(at(S, T, "z", a));
+    return Math.hypot(dx, dy) > 0.3 ? Math.atan2(dy, dx) : null;
+  }
+  const views = [
+    { S: M, T: TA, label: DATA.me.label, color: "--series-1", host: $("rp-a") },
+    { S: R, T: TB, label: DATA.ref.label, color: "--series-2", host: $("rp-b") },
+  ];
+  for (const v of views) {
+    v.host.innerHTML = `<canvas></canvas>
+      <div class="rp-hud"><div><div class="rp-name"><span class="sw" style="background:var(${v.color})"></span>${esc(v.label)}</div><div class="rp-clock"></div></div>
+        <div class="rp-speed"><span class="v">0</span> <small>km/h</small></div></div>
+      <div class="rp-tag" hidden>AIRBORNE</div>
+      <div class="rp-inputs"><span>Gas</span><div class="rp-bar"><i class="gas"></i></div><span>Brake</span><div class="rp-bar"><i class="brake"></i></div>
+        <span>Steer</span><div class="rp-bar" style="grid-column: span 3"><i class="steer"></i></div></div>`;
+    v.cv = v.host.querySelector("canvas"); v.ctx = v.cv.getContext("2d");
+    v.q = sel => v.host.querySelector(sel);
+    v.ang = null;
+    // loss/gain zones as index ranges on this car's own path (by distance along the track)
+    v.zones = zones.map(z => ({ kind: z.kind, idx: v.S.s.map((s, i) => (s >= z.s0 && s <= z.s1 ? i : -1)).filter(i => i >= 0) }));
+  }
+  const cpts = DATA.sectors.map(sc => ({ x: refAt("x", sc.s1), z: refAt("z", sc.s1), fin: sc.n === DATA.sectors.length }));
+
+  // where each car is at the current moment
+  function state() {
+    const ta = Math.min(t, TA[TA.length - 1]);
+    const sA = at(M, TA, "s", ta);
+    let tb = Math.min(t, TB[TB.length - 1]);
+    if (sync.value === "spot") tb = lerpAt(R.s, TB, Math.min(sA, R.s[R.s.length - 1]));
+    return { ta, tb, sA, sB: at(R, TB, "s", tb) };
+  }
+
+  function drawView(v, other, tme, tother) {
+    const { cv, ctx } = v, dpr = devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    if (!W) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const cx = at(v.S, v.T, "x", tme), cy = wy(at(v.S, v.T, "z", tme));
+    const h = heading(v.S, v.T, tme);
+    if (h != null) {
+      if (v.ang == null || !playing) v.ang = h;
+      else { const d = Math.atan2(Math.sin(h - v.ang), Math.cos(h - v.ang)); v.ang += d * 0.2; }
+    }
+    const ang = v.ang ?? -Math.PI / 2;
+    const scale = W / +zoomSel.value;
+    ctx.save();
+    ctx.translate(W / 2, H * 0.62);
+    if (rot.checked) ctx.rotate(-Math.PI / 2 - ang);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+    ctx.lineJoin = ctx.lineCap = "round";
+    const line = (S, idx, color, width, alpha) => {
+      if (idx.length < 2) return;
+      ctx.beginPath(); idx.forEach((i, k) => k ? ctx.lineTo(S.x[i], wy(S.z[i])) : ctx.moveTo(S.x[i], wy(S.z[i])));
+      ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width / scale; ctx.stroke(); ctx.globalAlpha = 1;
+    };
+    const all = S => S.t.map((_, i) => i);
+    for (const z of v.zones) line(v.S, z.idx, css(z.kind === "loss" ? "--loss" : "--gain"), 16, 0.25);
+    line(other.S, all(other.S), css(other.color), 2, 0.55);
+    line(v.S, all(v.S), css(v.color), 2.5, 0.95);
+    ctx.fillStyle = css("--text-secondary");
+    for (const c of cpts) { const r = (c.fin ? 6 : 4) / scale; ctx.fillRect(c.x - r, wy(c.z) - r, 2 * r, 2 * r); }
+    const car = (S, T, tt, color, size, alpha) => {
+      const x = at(S, T, "x", tt), y = wy(at(S, T, "z", tt)), hh = heading(S, T, tt) ?? ang;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(hh); ctx.globalAlpha = alpha;
+      const s = size / scale;
+      ctx.beginPath(); ctx.moveTo(1.3 * s, 0); ctx.lineTo(-s, 0.75 * s); ctx.lineTo(-0.6 * s, 0); ctx.lineTo(-s, -0.75 * s); ctx.closePath();
+      ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2 / scale; ctx.strokeStyle = css("--surface-1"); ctx.stroke();
+      ctx.restore();
+    };
+    car(other.S, other.T, tother, css(other.color), 9, 0.65);   // the other car, as a ghost
+    car(v.S, v.T, tme, css(v.color), 12, 1);
+    ctx.restore();
+
+    const i = Math.min(v.S.t.length - 1, bsearch(v.T, tme));
+    v.q(".rp-speed .v").textContent = Math.round(at(v.S, v.T, "speed", tme));
+    v.q(".rp-clock").textContent = fmtT(Math.max(0, tme));
+    v.q(".gas").style.cssText = `width:${Math.round((v.S.gas?.[i] ?? 0) * 100)}%;background:var(--gain)`;
+    v.q(".brake").style.cssText = `width:${Math.round((v.S.brake[i] ?? 0) * 100)}%;background:var(--loss)`;
+    const st = Math.max(-1, Math.min(1, v.S.steer[i] ?? 0));
+    v.q(".steer").style.cssText = `background:var(${v.color});left:${50 + Math.min(0, st) * 50}%;width:${Math.max(1, Math.abs(st) * 50)}%`;
+    v.q(".rp-tag").hidden = !!v.S.ground[i];
+  }
+
+  function draw() {
+    const st = state();
+    drawView(views[0], views[1], st.ta, st.tb);
+    drawView(views[1], views[0], st.tb, st.ta);
+    // live gap: how far A is behind B at A's current spot (distance-matched, like the charts)
+    const dGap = Math.round(lerpAt(TA, M.delta, st.ta));
+    const g = $("rp-gap");
+    g.textContent = `${DATA.me.label} ${fmtD(dGap)}`;
+    g.className = "rp-gap " + (dGap > 0 ? "loss" : dGap < 0 ? "gain" : "");
+    const dm = st.sB - st.sA;
+    $("rp-dist").textContent = sync.value === "spot" ? "both shown at the same spot" :
+      Math.abs(dm) < 0.5 ? "side by side" : `${DATA.ref.label} is ${Math.abs(dm).toFixed(1)} m ${dm > 0 ? "ahead" : "behind"}`;
+    const sc = DATA.sectors.find(x => st.sA >= x.s0 && st.sA <= x.s1);
+    $("rp-sector").textContent = sc ? `Sector ${sc.n}` : "";
+    const z = zones.find(x => st.sA >= x.s0 && st.sA <= x.s1);
+    $("rp-zone").innerHTML = z ? `<b class="${z.kind}">${z.id}: ${z.kind === "loss" ? "lost" : "gained"} ${fmtT(Math.round(z.ms))}</b> · ${esc((z.tips || [])[0] || "")}` : "";
+    $("rp-pos").value = Math.round(((t - tStart) / ((tEnd - tStart) || 1)) * 1000);
+    $("rp-clock").textContent = `${fmtT(Math.max(0, t))} / ${fmtT(tEnd)}`;
+  }
+
+  function frame(now) {
+    if (!playing) return;
+    t += (now - last) * +$("rp-rate").value; last = now;
+    if (t >= tEnd) { t = tEnd; setPlaying(false); }
+    draw();
+    if (playing) requestAnimationFrame(frame);
+  }
+  function setPlaying(on) {
+    if (on && t >= tEnd) t = tStart;
+    playing = on; $("rp-play").textContent = on ? "⏸ Pause" : "▶ Play";
+    if (on) { last = performance.now(); requestAnimationFrame(frame); }
+  }
+  const seek = tt => { t = Math.max(tStart, Math.min(tEnd, tt)); draw(); };
+  $("rp-play").onclick = () => setPlaying(!playing);
+  $("rp-restart").onclick = () => seek(tStart);
+  $("rp-pos").oninput = e => seek(tStart + (+e.target.value / 1000) * (tEnd - tStart));
+  for (const c of [sync, zoomSel, rot]) c.onchange = draw;
+  addEventListener("keydown", e => {
+    if (e.target.closest?.("input[type=range],select")) return;
+    if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+    else if (e.code === "ArrowRight") seek(t + 500);
+    else if (e.code === "ArrowLeft") seek(t - 500);
+  });
+  // clicking a zone also jumps the replay to just before it
+  $("zones").addEventListener("click", e => {
+    const b = e.target.closest(".zone"); if (!b) return;
+    const z = zones[+b.dataset.i], target = Math.max(0, z.s0 - 40);
+    const i = M.s.findIndex(s => s >= target);
+    seek(i >= 0 ? TA[i] : tStart);
+    $("replay").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  addEventListener("resize", draw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  draw();
+  window.__replay = { seek, setPlaying, get t() { return t; }, tEnd };
+})();
 </script>
 </body>
 </html>

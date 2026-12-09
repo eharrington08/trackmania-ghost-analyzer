@@ -10,6 +10,8 @@ with hints such as *"you arrived 15 km/h slower"*, *"braking 0.40s vs 0.10s"* or
 - **Compare any two players:** you against someone on the world leaderboard, or two other players
   against each other. Leaderboard ghosts are downloaded from trackmania.io.
 - **Or open / drag in any `.Replay.Gbx` or `.Ghost.Gbx` file**, e.g. a ghost a friend sent you.
+- **Watch both runs side by side:** a synced top-down replay of each car with the live time gap,
+  speed, gas/brake/steering and the loss zones overlaid.
 - Save any comparison as a standalone HTML report.
 
 ## Download

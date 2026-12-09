@@ -268,8 +268,8 @@
       ref: { label: opts.refLabel ?? (stripFmt(refT.nickname) || "Reference"), time: rtRef, cps: cpRef, respawns: refT.respawns, source: refT.source },
       series: {
         me: { t: me.t, x: r2(me.x), z: r2(me.z), s: r2(s), speed: r2(me.speed), delta: delta.map(Math.round), lat: r2(lat),
-              brake: r2(me.brake), steer: r2(me.steer), ground: b01(me.ground) },
-        ref: { t: ref.t, x: r2(ref.x), z: r2(ref.z), s: r2(ref.d), speed: r2(ref.speed), brake: r2(ref.brake),
+              brake: r2(me.brake), gas: r2(me.gas), steer: r2(me.steer), ground: b01(me.ground) },
+        ref: { t: ref.t, x: r2(ref.x), z: r2(ref.z), s: r2(ref.d), speed: r2(ref.speed), brake: r2(ref.brake), gas: r2(ref.gas),
                steer: r2(ref.steer), ground: b01(ref.ground) },
       },
       sectors, losses, gains,
